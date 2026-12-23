@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.2.0
+// @version      0.3.0
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
@@ -43,6 +43,7 @@ function plan(counts, goal, exchanged) {
   };
 }
 
+
 // Counts follow the Museum rows from UAE through Mexico.
 async function fetchFlowers(key) {
   const ids = [385, 282, 276, 277, 267, 271, 272, 264, 263, 617, 260];
@@ -64,6 +65,8 @@ async function fetchFlowers(key) {
   const invalid = () => new Error('Incomplete inventory response. Try syncing again later.');
   let data;
   try { data = JSON.parse(response.responseText); } catch { throw invalid(); }
+  if ([1,2,10,13,18].includes(data?.error?.code)) throw Object.assign(new Error('Invalid or disabled key.'),{invalidKey:true});
+  if (data?.error?.code===5) throw Object.assign(new Error('Torn API rate limit reached.'),{limit:true});
   if (data?.error) {
     const code = data.error.code;
     if ([1, 2, 7, 13, 16].includes(code)) throw new Error('Check your Torn key and its inventory permission.');
@@ -83,6 +86,7 @@ async function fetchFlowers(key) {
   }
   return counts;
 }
+
 
 const incomeTypes=['Flower point sales','War pay','Other income'];
 const costs=['Xanax','Candy','Ecstasy','Energy cans','Refills','Other training','Flower purchases','Other expenses'];
@@ -113,9 +117,10 @@ function financeView(state,day,week){
 }
 function syncView(stats){
  return `<details><summary>${stats?'Import battle stats':'Check gym logs'}</summary>
- <p>Optional. Requires ${stats?'user battlestats':'user log and torn logtypes'}. Keys go to api.torn.com only and are never saved. ${stats?'Review before saving.':'Matches the default 400E, refill and later training tasks. Review any checked boxes.'}</p>
- <form class="line" id="${stats?'pullStats':'pullTasks'}"><input type="password" autocomplete="off" required placeholder="Torn API key" aria-label="Torn API key"><button ${busy?'disabled':''}>${busy?'Reading…':stats?'Preview':'Check logs'}</button></form></details>`;
+ <p>Optional. Requires ${stats?'user battlestats':'user log and torn logtypes'}. Configure your saved key in Settings. ${stats?'Review before saving.':'Matches the default 400E, refill and later training tasks. Review any checked boxes.'}</p>
+ <form class="line" id="${stats?'pullStats':'pullTasks'}">${savedToken()?'<small>Using saved key</small>':'<input type="password" autocomplete="off" required placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':stats?'Preview':'Check logs'}</button></form></details>`;
 }
+
 
 // Resolve event IDs from Torn instead of downloading unrelated personal logs.
 async function syncTasks(token, day, tasks) {
@@ -142,7 +147,9 @@ async function syncTasks(token, day, tasks) {
     if (result.status !== 200) throw new Error('Activity request failed. Check permissions or retry later.');
     let body;
     try { body = JSON.parse(result.responseText); } catch { throw invalid(); }
-    if (body?.error?.code === 5) throw new Error('API limit reached. Retry in a minute.');
+    if ([1,2,10,13,18].includes(body?.error?.code)) throw Object.assign(new Error('Invalid or disabled key.'),{invalidKey:true});
+  if (body?.error?.code===5) throw Object.assign(new Error('Torn API rate limit reached.'),{limit:true});
+  if (body?.error?.code === 5) throw new Error('API limit reached. Retry in a minute.');
     if (body?.error) throw new Error('Check your API key permissions for user log and torn logtypes.');
     if (!body) throw invalid();
     return body;
@@ -202,6 +209,7 @@ async function syncTasks(token, day, tasks) {
   };
 }
 
+
 async function fetchStats(token) {
   token = String(token || '').trim();
   if (!/^[a-z0-9]{16}$/i.test(token)) throw new Error('Enter a 16-character Torn API key.');
@@ -219,6 +227,8 @@ async function fetchStats(token) {
   if (response.status !== 200) throw new Error('Battle stats unavailable. Check your key or try later.');
   let body;
   try { body = JSON.parse(response.responseText); } catch { throw new Error('Invalid response from Torn.'); }
+  if ([1,2,10,13,18].includes(body?.error?.code)) throw Object.assign(new Error('Invalid or disabled key.'),{invalidKey:true});
+  if (body?.error?.code===5) throw Object.assign(new Error('Torn API rate limit reached.'),{limit:true});
   if (body?.error?.code === 5) throw new Error('Torn API rate limit reached. Wait a minute and retry.');
   if (body?.error) throw new Error('Check your Torn key and its battle stats permission.');
   const values = ['strength','defense','speed','dexterity'].map(k => body?.battlestats?.[k]?.value);
@@ -265,6 +275,7 @@ function statsView(state, day, preview = null) {
       `<div class="line"><span>${esc(d)}</span><b>${fmt(sum(saved[d]))}</b></div>`).join('')+'</details>' : ''}`;
 }
 
+
 function linksView() {
  const gym = document.querySelector?.('#statsContainer.torn-stats-container');
  const vault = document.querySelector?.('#smart-stocks-root');
@@ -273,6 +284,151 @@ function linksView() {
  <div class="line"><a href="https://www.torn.com/gym.php">Torn Gym</a><span>${gym?'Tracker loaded':'Plan training'}</span></div>
  <div class="line"><a href="https://www.torn.com/page.php?sid=stocks">VaultPilot</a><span>${vault?'Vault loaded':'Review stocks'}</span></div>
  </div>`;
+}
+
+
+// Preferences, credentials and movable controls stay outside exported activity.
+const optionsKey='tc.options', secretKey='tc.token', layoutKey='tc.position';
+const prefs=()=>GM_getValue(optionsKey,{auto:true,inventory:true,stats:true,training:true});
+const savedToken=()=>GM_getValue(secretKey,'');
+const intervalMs=15*60*1000;
+let dirty=false;
+function settingsView(){
+ const opt=prefs();
+ const toggle=(name,label)=>`<label class="task"><input type="checkbox" name="${name}" ${opt[name]?'checked':''}>${label}</label>`;
+ return `<h3>Torn API</h3>
+ <p>${savedToken()?'Key saved. Leave blank to keep it.':'No key saved. Manual tracking is available.'} Use a custom key with only the selections below. Stored in Tampermonkey on this profile, outside the export. Requests go only to api.torn.com.</p>
+ <form id="preferences"><input aria-label="API key" type="password" name="token" placeholder="${savedToken()?'Replace saved key':'16-character API key'}" autocomplete="off" maxlength="64" style="width:100%">
+ ${toggle('auto','Auto-sync every 15 minutes while Torn is visible')}
+ ${toggle('inventory','Flowers · user inventory')}
+ ${toggle('stats','Battle stats · user battlestats')}
+ ${toggle('training','Gym tasks · user log + torn logtypes')}
+ <p>Saving with auto-sync on starts a pull. Synced values replace today’s stats and current flower counts. Manual edits have a 15-minute hold.</p>
+ <div class="line"><button class="primary">Save settings</button>${savedToken()?'<button type="button" id="forget">Forget key</button>':''}</div></form>
+ <h3>Data log</h3>
+ <div class="line"><button id="pull" class="primary" ${busy||!savedToken()?'disabled':''}>${busy?'Syncing…':'Log data now'}</button><button id="export">Export JSON</button></div>
+ <p>Save settings first. Export includes your activity and up to 100 sync records. Keep this file private.</p>
+ ${(state.syncLog||[]).slice(0,5).map(x=>`<p><b>${esc(new Date(x.at).toLocaleString())}</b><br>${esc(x.summary)}</p>`).join('')}
+ <h3>Position</h3><p>Drag the Compass button or the panel header. Each position is saved separately.</p>
+ <button id="resetPosition">Reset positions</button>`;
+}
+function exportActivity(){
+ const {stats,ledger,days,weeks,goal,target,counts,updated,syncLog}=load();
+ const blob=new Blob([JSON.stringify({exported:new Date(),flowers,counts,updated,stats,ledger,days,weeks,goal,target,syncLog},null,2)],{type:'application/json'});
+ const a=document.createElement('a');
+ a.download='Torn-Compass-'+dayKey()+'.json';a.href=URL.createObjectURL(blob);
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+function place(element,xy){
+ if(element.hidden)return;
+ const w=element.offsetWidth,h=element.offsetHeight;
+ const [x,y]=xy||[12,element===$('#launch')?(innerHeight-h)/2:54];
+ Object.assign(element.style,{left:Math.max(0,Math.min(x,innerWidth-w))+'px',top:Math.max(0,Math.min(y,innerHeight-h))+'px',bottom:'auto',right:'auto'});
+}
+function positions(){
+ const pos=GM_getValue(layoutKey,{});
+ place($('#launch'),pos.launch);place($('section'),pos.panel);
+}
+function draggable(handle,element,name){
+ let start=null,ignoreUntil=0;
+ handle.addEventListener('pointerdown',e=>{
+  if(!e.isPrimary||e.button!==0||e.target.closest('#close'))return;
+  const rect=element.getBoundingClientRect();
+  start={id:e.pointerId,x:e.clientX,y:e.clientY,left:rect.left,top:rect.top};
+  handle.setPointerCapture(e.pointerId);
+ });
+ handle.addEventListener('pointermove',e=>{
+  if(start?.id!==e.pointerId)return;
+  const dx=e.clientX-start.x,dy=e.clientY-start.y;
+  if(!start.moved&&Math.hypot(dx,dy)<5)return;
+  start.moved=true;place(element,[start.left+dx,start.top+dy]);
+ });
+ const end=e=>{
+  if(start?.id!==e.pointerId)return;
+  if(start.moved){
+   ignoreUntil=Date.now()+350;
+   const r=element.getBoundingClientRect();
+   GM_setValue(layoutKey,{...GM_getValue(layoutKey,{}),[name]:[r.left,r.top]});
+  }
+  start=null;
+ };
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])handle.addEventListener(type,end);
+ handle.addEventListener('click',e=>{if(e.detail&&Date.now()<ignoreUntil){e.stopPropagation();e.preventDefault()}},true);
+}
+function setupCompass(){
+ draggable($('#launch'),$('#launch'),'launch');
+ draggable($('header'),$('section'),'panel');
+ positions();
+ window.addEventListener('resize',positions);
+ new ResizeObserver(positions).observe($('section'));
+ root.addEventListener('input',()=>{dirty=true});
+ document.addEventListener('visibilitychange',()=>syncAll('auto'));
+ setInterval(()=>syncAll('auto'),60000);
+ syncAll('auto');
+}
+function saveOptions(form){
+ const get=name=>form.elements.namedItem(name);
+ const token=get('token').value.trim();
+ if(token&&!/^[a-zA-Z0-9]{16}$/.test(token)){$('footer').textContent='Enter a valid 16-character key.';return}
+ const opt=Object.fromEntries(['auto','inventory','stats','training'].map(k=>[k,get(k).checked]));
+ if(token)GM_setValue(secretKey,token);
+ GM_setValue(optionsKey,opt);
+ message='Settings saved.';render();
+ if(opt.auto&&savedToken())syncAll('save');
+}
+async function syncAll(reason){
+ const token=savedToken(),opt=prefs(),automatic=reason==='auto';
+ if(!token||busy||dirty||editing||preview)return;
+ if(automatic&&(!opt.auto||document.visibilityState!=='visible'||Date.now()-GM_getValue('tc.at',0)<intervalMs))return;
+ if(!opt.inventory&&!opt.stats&&!opt.training){$('footer').textContent='Enable a data source in Settings.';return}
+ const run=async()=>{
+  if(busy||dirty||token!==savedToken()||automatic&&Date.now()-GM_getValue('tc.at',0)<intervalMs)return;
+  const start=Date.now(),date=dayKey(),orig=load(),tasks=orig.days[date]?.tasks||orig.templates.Training;
+  GM_setValue('tc.at',start);
+  busy=true;
+  if(tab==='Settings')render();
+  const notes=[],item={at:start},results={};
+  let stop=false;
+  async function pull(name,fn){
+   if(stop||!opt[name]||savedToken()!==token)return;
+   if(start-(orig.hold?.[name]||0)<intervalMs){notes.push(name+' held after edit');return}
+   try{results[name]=await fn()}
+   catch(err){
+    if(err.invalidKey){if(savedToken()===token)GM_setValue(secretKey,'');stop=true;notes.push('Invalid or disabled key removed')}
+    else {notes.push(name+' failed · '+err.message);if(err.limit)stop=true}
+   }
+  }
+  try{
+   await pull('inventory',()=>fetchFlowers(token));
+   await pull('stats',()=>fetchStats(token));
+   await pull('training',()=>syncTasks(token,date,tasks));
+   if(dayKey()!==date||(!stop&&token!==savedToken())||JSON.stringify(opt)!==JSON.stringify(prefs()))return;
+   const fresh=load();
+   if(results.inventory&&fresh.updated===orig.updated){
+    fresh.counts=item.counts=results.inventory;fresh.updated=start;notes.push(Math.min(...fresh.counts)+' sets ready');
+   }
+   if(results.stats&&JSON.stringify(fresh.stats?.[date])===JSON.stringify(orig.stats?.[date])){
+    (fresh.stats??={})[date]=item.stats=results.stats;notes.push('Stats saved');
+   }
+   if(results.training){
+    const current=fresh.days[date]??={mode:'Training',tasks:[...tasks],done:[]};
+    const found=results.training.done.filter(t=>current.tasks.includes(t)&&!current.unchecked?.includes(t));
+    current.done=[...new Set([...current.done,...found])];
+    item.matched=found;notes.push(results.training.note);
+   }
+   item.summary=notes.join(' · ')||'No updates';
+   fresh.syncLog=[item,...(fresh.syncLog||[])].slice(0,100);
+   fresh.rev=crypto.randomUUID();
+   if(!dirty&&!editing&&!preview){
+    GM_setValue(key,fresh);message=item.summary;
+   }else $('footer').textContent='Sync skipped during editing. Save and retry.';
+  }finally{
+   busy=false;
+   if(!dirty&&!editing&&!preview&&!$('section').hidden)render();
+  }
+ };
+ if(navigator.locks)await navigator.locks.request('TornCompassSync',{ifAvailable:true},lock=>lock?run():($('footer').textContent='Another tab is syncing.'));
+ else await run();
 }
 
 const flowers = [
@@ -324,11 +480,20 @@ progress::-webkit-progress-bar{background:#30404b;border-radius:6px}progress::-w
 @media(max-width:480px){#launch{font-size:0;gap:0;padding:7px}main{padding:10px}}
 
 a{color:var(--mint);text-decoration:underline}nav button{font-size:13px}footer{overflow-wrap:anywhere}#cash button{margin-top:12px}
+
+#launch,header{cursor:grab;touch-action:none;user-select:none}
+header:active,#launch:active{cursor:grabbing}
+#launch,section{right:auto;bottom:auto;left:12px;top:45vh}
+section{top:54px;max-height:92dvh}
+nav{padding:0 6px}nav button{font-size:12px}
+footer{max-height:5.5em;overflow:auto}
+@media(max-width:360px){nav button{font-size:11px}}
+
 </style>
-<button id="launch" aria-label="Open Torn Compass">${mark} Compass</button>
+<button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header>${mark}<strong>Torn Compass</strong><small>v0.2</small><button id="close" aria-label="Close">×</button></header>
-<nav>${['Today','Museum','Progress','Cash'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.3</small><button id="close" aria-label="Close">×</button></header>
+<nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
 const load=()=>GM_getValue(key,{goal:21,counts:Array(11).fill(0),days:{},weeks:{},templates:routines});
@@ -368,7 +533,7 @@ function today(p){
  ${editing?`<form id="edit"><p>One task per line. Saves this routine for today and future use.</p><textarea required maxlength="2000" rows="9">${esc(tasks.join('\n'))}</textarea><div class="line"><button class="primary">Save routine</button><button type="button" id="cancel">Cancel</button></div></form>`:
  tasks.map((t,i)=>`<label class="task"><input type="checkbox" data-i="${i}" ${done.includes(t)?'checked':''}><span>${esc(t)}</span></label>`).join('')+
  '<button id="customize">Edit routine</button>'}
- <p>Check off completed tasks manually. Each new day starts with Training.</p>`;
+ <p>Use Settings to sync gym tasks. Check other tasks manually. Each new day starts with Training.</p>`;
 }
 function museum(p){
  const n=state.weeks[week];
@@ -380,8 +545,8 @@ function museum(p){
  <p>Correct the weekly total here. This leaves inventory unchanged.</p><button>Save totals</button></form></details>
  ${!preview&&state.updated&&p.ready?`<form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>After exchanging in Torn, log here before syncing. This subtracts one of each flower per set.</p></form>`:''}
  <details ${preview||busy||message?'open':''}><summary>Sync from Torn API</summary>
- <p>Optional. Use a key with user inventory access. Sent only to api.torn.com and never saved. Cached counts may lag behind purchases or exchanges.</p>
- <form id="sync" class="line"><input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key"><button ${busy?'disabled':''}>${busy?'Reading…':'Preview'}</button></form></details>
+ <p>Optional. Use a key with user inventory access. Uses the saved key if available. Cached counts may lag behind purchases or exchanges.</p>
+ <form id="sync" class="line">${savedToken()?'<small>Using saved key</small>':'<input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':'Preview'}</button></form></details>
  <p role="status">${esc(message|| (state.updated?'Last edit · '+new Date(state.updated).toLocaleString():'Enter all 11 counts or sync above.'))}</p>
  <form id="stock"><div class="flower"><small>FLOWER / COUNTRY</small><small>${preview?'API':'OWNED'}</small><small>NEED</small></div>
  ${flowers.map(([place,f],i)=>`<label class="flower"><span>${f}<small>${place}</small></span>${num('f'+i,(preview||state.counts)[i])}<b>${p.needed[i]||'✓'}</b></label>`).join('')}
@@ -392,15 +557,17 @@ function history(){
  '<h3>Weekly exchanges</h3>'+Object.entries(state.weeks).sort().reverse().slice(0,12).map(([w,v])=>`<div class="line"><span>${w}</span><b>${v} sets</b></div>`).join('')+'<p>Only recorded days and weeks appear. Data stays in this userscript on this browser.</p>';
 }
 function render(){
+ dirty=false;
  read();
  root.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
  const p=plan((tab==='Museum'&&preview)||state.counts,state.goal,state.weeks[week]);
- $('main').innerHTML=tab==='Today'?syncView(false)+today(p)+linksView():tab==='Museum'?museum(p):tab==='Cash'?financeView(state,day,week):syncView(true)+statsView(state,day,preview)+history();
+ $('main').innerHTML=tab==='Settings'?settingsView():tab==='Today'?syncView(false)+today(p)+linksView():tab==='Museum'?museum(p):tab==='Cash'?financeView(state,day,week):syncView(true)+statsView(state,day,preview)+history();
  $('footer').textContent=message&&tab!=='Museum'?message:day+' TCT · Resets 00:00 UTC · Week starts Monday';
 }
 function show(open){
  $('section').hidden=!open;$('#launch').hidden=open;
- if(open)render();
+ if(open)render();else {dirty=false;preview=null;editing=false}
+ positions();
 }
 root.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
@@ -408,6 +575,10 @@ root.addEventListener('click',e=>{
   if(b.textContent!=='Remove?'){b.textContent='Remove?';return}
   state.ledger.splice(Number(b.dataset.remove),1);save();return;
  }
+ if(b.id==='resetPosition'){GM_setValue(layoutKey,{});positions();return}
+ if(b.id==='forget'){GM_setValue(secretKey,'');message='Saved key removed.';render();return}
+ if(b.id==='export'){exportActivity();return}
+ if(b.id==='pull'){if(dirty){$('footer').textContent='Save your settings first.';return}syncAll('manual');return}
  if(b.id==='launch')show(true);
  if(b.id==='close')show(false);
  if(b.dataset.tab||b.id==='cancel'||b.id==='customize'){
@@ -423,6 +594,7 @@ root.addEventListener('change',e=>{
   record.done=record.done.filter(t=>record.tasks.includes(t));save();
  }else if(x.matches('[data-i]')){
   const t=record.tasks[Number(x.dataset.i)];
+  record.unchecked=x.checked?(record.unchecked||[]).filter(s=>s!==t):[...(record.unchecked||[]),t];
   record.done=x.checked?[...record.done,t]:record.done.filter(s=>s!==t);save();
  }else if(x.closest('#stock')){
   const fields=[...root.querySelectorAll('#stock input')];
@@ -430,9 +602,10 @@ root.addEventListener('change',e=>{
  }
 });
 root.addEventListener('submit',async e=>{
- e.preventDefault();if(!alive())return;
+ e.preventDefault();if(e.target.id!=='preferences'&&!alive())return;
  const f=e.target,v=k=>Number(f.elements.namedItem(k).value);
  switch(f.id){
+ case 'preferences':saveOptions(f);return;
  case 'cash':{
   const date=f.elements.namedItem('date').value,type=categories[v('category')],amount=v('amount');
   if(!type||date>day||!Number.isSafeInteger(amount)||amount<1)return;
@@ -441,12 +614,12 @@ root.addEventListener('submit',async e=>{
  case 'stats':{
   const values=[0,1,2,3].map(i=>v('s'+i));
   if(!values.some(n=>n>0)){message='Enter at least one nonzero stat.';$('footer').textContent=message;return}
-  (state.stats??={})[day]=values;state.target=v('target');break;
+  (state.hold??={}).stats=Date.now();(state.stats??={})[day]=values;state.target=v('target');break;
  }
  case 'pullStats':
  case 'pullTasks':{
   if(busy)return;
-  const token=f.querySelector('input').value.trim(),before=state.rev,origin=tab,date=day,stats=f.id==='pullStats';
+  const token=f.querySelector('input')?.value.trim()||savedToken(),before=state.rev,origin=tab,date=day,stats=f.id==='pullStats';
   busy=true;preview=null;message='';render();
   try{
    const result=stats?await fetchStats(token):await syncTasks(token,day,record.tasks);
@@ -463,11 +636,11 @@ root.addEventListener('submit',async e=>{
   record.tasks=state.templates[record.mode]=tasks;record.done=record.done.filter(t=>tasks.includes(t));break;
  }
  case 'goal':state.goal=v('goal');state.weeks[week]=v('total');break;
- case 'log':state.weeks[week]+=v('sets');state.counts=state.counts.map(n=>n-v('sets'));state.updated=Date.now();break;
- case 'stock':state.counts=flowers.map((_,i)=>v('f'+i));state.updated=Date.now();break;
+ case 'log':(state.hold??={}).inventory=Date.now();state.weeks[week]+=v('sets');state.counts=state.counts.map(n=>n-v('sets'));state.updated=Date.now();break;
+ case 'stock':(state.hold??={}).inventory=Date.now();state.counts=flowers.map((_,i)=>v('f'+i));state.updated=Date.now();break;
  case 'sync':{
   if(busy)return;
-  const token=f.querySelector('input').value.trim(),rev=state.rev;
+  const token=f.querySelector('input')?.value.trim()||savedToken(),rev=state.rev;
   busy=true;preview=null;message='';render();
   try{
    const values=await fetchFlowers(token);
@@ -481,5 +654,7 @@ root.addEventListener('submit',async e=>{
  }
  save();
 });
+setupCompass();
 setInterval(()=>{if(!$('section').hidden&&day!==dayKey(new Date()))alive()},30000);
 })();
+
