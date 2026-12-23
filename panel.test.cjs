@@ -4,11 +4,12 @@ const events={},nodes={};
 const storage=new Map(),timer=[],calls=[];
 function fake(){return {style:{},offsetWidth:100,offsetHeight:40,addEventListener(t,h){this[t]=h},
  setPointerCapture(){},getBoundingClientRect(){return {left:parseInt(this.style.left),top:parseInt(this.style.top)}}}}
+const dataset={country:'torn',abroad:'false'};
 let invalid=false;
 const root={querySelector:s=>nodes[s]??=fake(),querySelectorAll:()=>[],addEventListener:(e,h)=>events[e]=h};
 let saved;
 vm.runInNewContext(fs.readFileSync('Torn-Compass.user.js','utf8'),{
- navigator:{},innerWidth:1200,innerHeight:900,window:{addEventListener(){}},ResizeObserver:class{observe(){}},document:{addEventListener(){},visibilityState:"visible",createElement:()=>({attachShadow:()=>root}),body:{append(){}}},crypto,setInterval(fn,n){if(n===60000)timer.push(fn)},
+ navigator:{},innerWidth:1200,innerHeight:900,window:{addEventListener(){}},ResizeObserver:class{observe(){}},document:{addEventListener(){},visibilityState:"visible",createElement:()=>({attachShadow:()=>root}),body:{dataset,append(){}}},crypto,setInterval(fn,n){if(n===60000)timer.push(fn)},
  GM_getValue:(k,d)=>structuredClone(storage.get(k)??d),GM_setValue:(k,d)=>{storage.set(k,structuredClone(d));if(k==="compass.v1")saved=structuredClone(d)},
  GM_xmlhttpRequest:o=>{calls.push(o.url);const data=invalid?{error:{code:2}}:o.url.includes('battlestats')?{battlestats:Object.fromEntries(['strength','defense','speed','dexterity'].map(k=>[k,{value:42}]))}:{inventory:{items:[{id:276,amount:23}]}};
  o.onload({status:200,responseText:JSON.stringify(data)})}
@@ -18,6 +19,14 @@ const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elemen
 (async()=>{
  click('launch');assert.match(html(),/400E/);
  events.change({target:{matches:x=>x==='[data-i]',dataset:{i:0},checked:true}});assert.match(html(),/1 \/ 8 tasks/);
+ assert.match(html(),/data-reminder="race"/);assert.doesNotMatch(html(),/data-reminder="hunt"/);
+ Object.assign(dataset,{country:'south-africa',abroad:'true',traveling:'true'});click('','Today');
+ assert.doesNotMatch(html(),/data-reminder="hunt"/);
+ dataset.traveling='false';click('','Today');assert.match(html(),/data-reminder="hunt"/);
+ events.change({target:{matches:x=>x==='[data-reminder]',dataset:{reminder:'hunt'},checked:true}});
+ await submit('reminder',{name:'Buy <flowers>',where:'south-africa'});
+ assert.match(html(),/Buy &lt;flowers&gt;/);assert.match(html(),/data-reminder="hunt" checked/);
+ dataset.country='japan';click('','Today');assert.doesNotMatch(html(),/data-reminder="hunt"/);
  click('customize');nodes.textarea={value:'A <img> task'};await submit('edit');assert.match(html(),/A &lt;img&gt; task/);
  click('', 'Museum');await submit('stock',Object.fromEntries(Array.from({length:11},(_,i)=>['f'+i,i===2?10:25])));
  assert.match(html(),/Fly to China/);await submit('log',{sets:5});assert.equal(saved.counts[2],5);
@@ -25,6 +34,11 @@ const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elemen
  click('','Progress');assert.match(html(),/5 sets/);assert(!JSON.stringify(saved).includes('0123456789abcdef'));
  const date=new Date().toISOString().slice(0,10);
  await submit('stats',{s0:29,s1:37,s2:27,s3:7,target:10000000});
+ assert.deepEqual(saved.stats[date],[29,37,27,7]);
+ await submit('split',{share0:30,share1:38,share2:27,share3:6});
+ assert.match(nodes['#splitNote'].textContent,/100%/);assert.equal(saved.split,undefined);
+ await submit('split',{share0:30,share1:38,share2:27,share3:5});
+ assert.deepEqual(saved.split,[30,38,27,5]);assert.match(html(),/29.0% \/ 30%/);
  assert.deepEqual(saved.stats[date],[29,37,27,7]);
  click('','Cash');
  events.change({target:{matches:x=>x==='select',closest:()=>null,value:'3'}});
