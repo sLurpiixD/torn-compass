@@ -1,0 +1,4 @@
+const fs=require('node:fs'), read=name=>fs.readFileSync(name,'utf8');
+const output=read('compass.js').replace('// LOGIC',()=>read('logic.js')).replace('// API',()=>['api.js','finance.js','logs.js','stats.js','links.js'].map(read).join('\n')).replace('/* CSS */',()=>read('compass.css'));
+fs.writeFileSync('Torn-Compass.user.js',output);
+
