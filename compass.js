@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.5.0
+// @version      0.6.0
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
 // @author       sLurpiixD
-// @description  A daily checklist, weekly flower planner and progress history for Torn.
+// @description  Daily tasks, museum exchanges, cash activity and progress tracking for Torn.
 // @match        https://www.torn.com/*
 // @match        https://torn.com/*
 // @noframes
@@ -40,7 +40,7 @@ const mark='<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><
 root.innerHTML=`<style>/* CSS */</style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.5.0</small><button id="close" aria-label="Close">×</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.6.0</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
@@ -114,11 +114,13 @@ function museum(p){
  return `<div class="line"><strong>${n} / ${state.goal} sets</strong><small>WEEK OF ${week}</small></div>${meter(n,state.goal)}
  <div class="line stats">${[['Ready',p.ready],['Still to collect',p.missing],['Surplus',p.surplus]].map(([label,v])=>`<div><strong>${state.updated?v:'—'}</strong>${label}</div>`).join('')}</div>
  <div class="call"><small>LONG TRIPS FIRST</small>${route(p)}</div>
- <p>Activity logs count recognized flower exchanges. Sync inventory separately for current stock. Correct the weekly total if a trade is missing.</p>
+ <p>${prefs().auto&&prefs().training&&savedToken()?'Flower exchanges sync automatically every 15 minutes while Torn is visible.':'Enable auto-sync and Activity logs in Settings for automatic exchanges.'} No manual log needed for recognized exchanges.</p>
+ ${state.museumLog?.week===week?`<p>Last exchange check: ${esc(new Date(state.museumLog.at).toLocaleString())}<br>${state.museumLog.events.length} recognized flower exchange events this week.</p>`:''}
+ <form id="pullTasks" class="line">${savedToken()?'<small>Using saved key</small>':'<input type="password" required autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading...':'Sync exchange logs'}</button></form>
  <details><summary>Weekly goal &amp; exchange total</summary>
  <form id="goal"><label class="line">Weekly goal ${num('goal',state.goal,1)}</label><label class="line">Already exchanged ${num('total',n)}</label>
  <p>Correct the weekly total here. This leaves inventory unchanged.</p><button>Save totals</button></form></details>
- ${!preview&&state.updated&&p.ready?`<form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>Manual fallback only. Use once before syncing any unrecorded exchange. Subtracts one of each flower per set.</p></form>`:''}
+ ${!preview&&state.updated&&p.ready?`<details><summary>Manually log a missing exchange</summary><form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>Manual fallback only. Use once before syncing any unrecorded exchange. Subtracts one of each flower per set.</p></form></details>`:''}
  <details ${preview||busy||message?'open':''}><summary>Sync from Torn API</summary>
  <p>Optional. Use a key with user inventory access. Uses the saved key if available. Cached counts may lag behind purchases or exchanges.</p>
  <form id="sync" class="line">${savedToken()?'<small>Using saved key</small>':'<input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':'Preview'}</button></form></details>
@@ -151,8 +153,19 @@ root.addEventListener('click',e=>{
   if(b.textContent!=='Confirm'){b.textContent='Confirm';return}
   state.reminders=reminders().filter(r=>r.id!==b.dataset.drop);save();return;
  }
+ if(b.dataset.acceptcash!==undefined||b.dataset.ignorecash!==undefined){
+  if(!alive())return;
+  const i=Number(b.dataset.acceptcash??b.dataset.ignorecash),x=state.cashReview?.[i];
+  if(!x)return;
+  state.cashReview.splice(i,1);
+  if(b.dataset.acceptcash!==undefined)(state.ledger??=[]).push(x);
+  else state.cashIgnored=[...new Set([...(state.cashIgnored||[]),x.logId])];
+  save(b.dataset.acceptcash!==undefined?'Cash entry added.':'Duplicate skipped.');return;
+ }
  if(b.dataset.remove!==undefined && alive()){
   if(b.textContent!=='Remove?'){b.textContent='Remove?';return}
+  const x=state.ledger[Number(b.dataset.remove)];if(!x)return;
+  if(x.logId)state.cashIgnored=[...new Set([...(state.cashIgnored||[]),x.logId])];
   state.ledger.splice(Number(b.dataset.remove),1);save();return;
  }
  if(b.id==='resetPosition'){GM_setValue(layoutKey,{});positions();return}
@@ -210,7 +223,7 @@ root.addEventListener('submit',async e=>{
  case 'preferences':saveOptions(f);return;
  case 'cash':{
   const date=f.elements.namedItem('date').value,type=categories[v('category')],amount=v('amount');
-  if(!type||date>day||!Number.isSafeInteger(amount)||amount<1)return;
+  if(!type||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>day||!Number.isSafeInteger(amount)||amount<1)return;
   (state.ledger??=[]).push({date,type,amount});break;
  }
  case 'milestone':{
@@ -226,15 +239,17 @@ root.addEventListener('submit',async e=>{
   if(!values.some(n=>n>0)){message='Enter at least one nonzero stat.';$('footer').textContent=message;return}
   (state.hold??={}).stats=Date.now();(state.stats??={})[day]=values;break;
  }
+ case 'pullCash':
  case 'pullStats':
  case 'pullTasks':{
   if(busy)return;
-  const token=f.querySelector('input')?.value.trim()||savedToken(),before=state.rev,origin=tab,date=day,stats=f.id==='pullStats';
+  const token=f.querySelector('input')?.value.trim()||savedToken(),before=state.rev,origin=tab,date=day,stats=f.id==='pullStats',cash=f.id==='pullCash';
   busy=true;preview=null;message='';render();
   try{
-   const result=stats?await fetchStats(token):await syncTasks(token,day,record.tasks);
+   const result=cash?await syncCash(token,date):stats?await fetchStats(token):await syncTasks(token,date,record.tasks);
    if(before!==load().rev||date!==dayKey(new Date())||origin!==tab){message='Data changed. Try again.';return}
    if(stats){preview=result;message='Review the preview and save your snapshot.'}
+   else if(cash){save(applyCash(state,date,result))}
    else {save(applyActivity(state,day,result).note)}
   }catch(err){message=stats?'Check your battle stats permission.':'Check your connection and full access to personal logs.'}
   finally{busy=false;render()}
