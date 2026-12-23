@@ -10,14 +10,20 @@ class Clock extends Date {
  constructor(...args){super(...(args.length?args:[Date.now()+offset]))}
  static now(){return Date.now()+offset}
 }
-let invalid=false;
+let invalid=false,cashFixture=false;
 const root={querySelector:s=>nodes[s]??=fake(),querySelectorAll:()=>[],addEventListener:(e,h)=>events[e]=h};
 let saved;
 vm.runInNewContext(fs.readFileSync('Torn-Compass.user.js','utf8'),{
  Date:Clock,
  navigator:{},innerWidth:1200,innerHeight:900,window:{addEventListener(){}},ResizeObserver:class{observe(){}},document:{addEventListener(){},visibilityState:"visible",createElement:()=>({attachShadow:()=>root}),body:{dataset,append(){}}},crypto,setInterval(fn,n){if(n===60000)timer.push(fn)},
  GM_getValue:(k,d)=>structuredClone(storage.get(k)??d),GM_setValue:(k,d)=>{storage.set(k,structuredClone(d));if(k==="compass.v1")saved=structuredClone(d)},
- GM_xmlhttpRequest:o=>{calls.push(o.url);const data=invalid?{error:{code:2}}:o.url.includes('battlestats')?{battlestats:Object.fromEntries(['strength','defense','speed','dexterity'].map(k=>[k,{value:42}]))}:{inventory:{items:[{id:276,amount:23}]}};
+ GM_xmlhttpRequest:o=>{calls.push(o.url);let data=invalid?{error:{code:2}}:o.url.includes('battlestats')?{battlestats:Object.fromEntries(['strength','defense','speed','dexterity'].map(k=>[k,{value:42}]))}:{inventory:{items:[{id:276,amount:23}]}};
+ if(cashFixture&&!invalid){
+  const museum={id:7000,title:'Museum exchange'},sale={id:5011,title:'Points market sell'},time=Math.floor(Clock.now()/1000);
+  if(o.url.includes('torn/logtypes'))data={logtypes:[museum,sale]};
+  if(o.url.includes('log=7000&'))data={log:[{id:'museum-event',timestamp:time,details:museum,data:{set:'Flower Set',quantity:2,points_received:20}}]};
+  if(o.url.includes('log=5011&'))data={log:[{id:'cash-event',timestamp:time,details:sale,data:{quantity:20,cost_total:800000}}]};
+ }
  o.onload({status:200,responseText:JSON.stringify(data)})}
 });
 const click=(id,tab)=>events.click({target:{closest:()=>({id,dataset:{tab}})}}),html=()=>nodes.main.innerHTML;
@@ -95,6 +101,17 @@ const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elemen
  assert.deepEqual(saved.days[tomorrow].checkedReminders,['race']);
  assert.equal(saved.target,20000000);
  assert.equal(saved.counts[2],23);
+ // Scheduled cash and museum sync imports both, and repeat pulls are idempotent.
+ invalid=false;cashFixture=true;click('','Settings');
+ await submit('preferences',{token,auto:true,training:true,cash:true});await new Promise(setImmediate);
+ assert.equal(saved.ledger.filter(x=>x.logId==='cash-event').length,1);
+ assert.equal(saved.museumLog.events.filter(x=>x.id==='museum-event').length,1);
+ const exchangeTotal=Object.values(saved.weeks).reduce((a,b)=>a+b,0);
+ assert.equal(exchangeTotal,7);
+ click('','Cash');assert.match(html(),/800,000/);assert.match(html(),/Last cash sync/);
+ await submit('pullCash');assert.equal(saved.ledger.filter(x=>x.logId==='cash-event').length,1);
+ click('','Museum');await submit('pullTasks');assert.equal(Object.values(saved.weeks).reduce((a,b)=>a+b,0),exchangeTotal);
+ assert.match(html(),/1 recognized flower exchange events/);
  console.log('Panel, dragging, key removal, manual and scheduled sync passed');
 })();
 
