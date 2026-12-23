@@ -1,0 +1,198 @@
+// ==UserScript==
+// @name         Torn Compass
+// @namespace    sLurpiixD/TornCompass
+// @version      0.2.0
+// @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
+// @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
+// @homepageURL     https://github.com/sLurpiixD/torn-compass
+// @author       sLurpiixD
+// @description  A daily checklist, weekly flower planner and progress history for Torn.
+// @match        https://www.torn.com/*
+// @match        https://torn.com/*
+// @noframes
+// @run-at       document-idle
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_xmlhttpRequest
+// @connect      api.torn.com
+// ==/UserScript==
+(() => {
+'use strict';
+// LOGIC
+// API
+const flowers = [
+ ['UAE','Tribulus Omanense'],['South Africa','African Violet'],['China','Peony'],
+ ['Japan','Cherry Blossom'],['UK','Heather'],['Argentina','Ceibo Flower'],
+ ['Switzerland','Edelweiss'],['Hawaii','Orchid'],['Canada','Crocus'],
+ ['Cayman Islands','Banana Orchid'],['Mexico','Dahlia']
+];
+const base = ['Check the 24h candy window','Morning candy jump','Train stacked energy · 400E',
+ 'Refill and train · 150E','Use natural nerve','Train later · 100E','Check education','Prepare the overnight Xanax stack'];
+const routines = {Training:base, Cans:['Check booster time before the next jump','Use planned cans',...base.slice(2)],
+ War:['Check faction orders','Reserve energy for hits','Check war targets','Log hits and payout','Review cooldowns'],Custom:[]};
+const key='compass.v1';
+const host=document.createElement('div');
+document.body.append(host);
+const root=host.attachShadow({mode:'closed'});
+const $=sel=>root.querySelector(sel);
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const mark='<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" stroke="#75ddc1" fill="none"/><path fill="#75ddc1" d="M24 6 19 19 13 13Z"/><path fill="#fff" d="M8 26 19 19 13 13Z"/></svg>';
+root.innerHTML=`<style>/* CSS */</style>
+<button id="launch" aria-label="Open Torn Compass">${mark} Compass</button>
+<section hidden aria-label="Torn Compass">
+<header>${mark}<strong>Torn Compass</strong><small>v0.2</small><button id="close" aria-label="Close">×</button></header>
+<nav>${['Today','Museum','Progress','Cash'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
+<main></main><footer></footer></section>`;
+let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
+const load=()=>GM_getValue(key,{goal:21,counts:Array(11).fill(0),days:{},weeks:{},templates:routines});
+function read(){
+ state=load();
+ const now=new Date();
+ day=dayKey(now); week=weekKey(now);
+ record=state.days[day]??={mode:'Training',done:[],tasks:[...state.templates.Training]};
+ state.weeks[week]??=0;
+}
+function alive(){
+ if(day!==dayKey(new Date()) || state.rev!==load().rev){
+   preview=null;editing=false;message='Date or saved data changed. Review and retry.';render();return false;
+ }
+ return true;
+}
+function save(note=""){
+ state.rev=crypto.randomUUID();
+ for(const k of Object.keys(state.days).sort().slice(0,-90)) delete state.days[k];
+ GM_setValue(key,state);
+ message=note;preview=null;editing=false;render();
+}
+const meter=(a,b)=>`<progress value="${Math.min(a,b)}" max="${b||1}"></progress>`;
+const num=(name,value,min=0,max=99999999)=>`<input type="number" aria-label="${name}" name="${name}" required min="${min}" max="${max}" value="${value}" inputmode="numeric">`;
+function route(p){
+ const i=[1,0,2,3,6,5,4,7,8,9,10].find(j=>p.needed[j])??-1;
+ return !state.updated?'Enter your flower counts to plan a trip.':
+ i>=0?`Fly to ${flowers[i][0]} · ${p.needed[i]} more ${flowers[i][1]} needed`:
+ p.remaining?`Ready to exchange ${p.remaining} sets this week`:
+ `Goal met · Stock up on ${flowers[state.counts.indexOf(p.ready)][1]}`;
+}
+function today(p){
+ const {mode,tasks,done}=record;
+ return `<div class="line"><select aria-label="Daily routine">${Object.keys(routines).map(m=>`<option ${m===mode?'selected':''}>${m}</option>`).join('')}</select>
+ <b>${done.length} / ${tasks.length} tasks</b></div>${meter(done.length,tasks.length)}
+ <button class="call" data-tab="Museum"><small>FLOWER RUN　↗</small>${route(p)}</button>
+ ${editing?`<form id="edit"><p>One task per line. Saves this routine for today and future use.</p><textarea required maxlength="2000" rows="9">${esc(tasks.join('\n'))}</textarea><div class="line"><button class="primary">Save routine</button><button type="button" id="cancel">Cancel</button></div></form>`:
+ tasks.map((t,i)=>`<label class="task"><input type="checkbox" data-i="${i}" ${done.includes(t)?'checked':''}><span>${esc(t)}</span></label>`).join('')+
+ '<button id="customize">Edit routine</button>'}
+ <p>Check off completed tasks manually. Each new day starts with Training.</p>`;
+}
+function museum(p){
+ const n=state.weeks[week];
+ return `<div class="line"><strong>${n} / ${state.goal} sets</strong><small>WEEK OF ${week}</small></div>${meter(n,state.goal)}
+ <div class="line stats">${[['Ready',p.ready],['Still to collect',p.missing],['Surplus',p.surplus]].map(([label,v])=>`<div><strong>${state.updated?v:'—'}</strong>${label}</div>`).join('')}</div>
+ <div class="call"><small>LONG TRIPS FIRST</small>${route(p)}</div>
+ <details><summary>Weekly goal &amp; exchange total</summary>
+ <form id="goal"><label class="line">Weekly goal ${num('goal',state.goal,1)}</label><label class="line">Already exchanged ${num('total',n)}</label>
+ <p>Correct the weekly total here. This leaves inventory unchanged.</p><button>Save totals</button></form></details>
+ ${!preview&&state.updated&&p.ready?`<form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>After exchanging in Torn, log here before syncing. This subtracts one of each flower per set.</p></form>`:''}
+ <details ${preview||busy||message?'open':''}><summary>Sync from Torn API</summary>
+ <p>Optional. Use a key with user inventory access. Sent only to api.torn.com and never saved. Cached counts may lag behind purchases or exchanges.</p>
+ <form id="sync" class="line"><input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key"><button ${busy?'disabled':''}>${busy?'Reading…':'Preview'}</button></form></details>
+ <p role="status">${esc(message|| (state.updated?'Last edit · '+new Date(state.updated).toLocaleString():'Enter all 11 counts or sync above.'))}</p>
+ <form id="stock"><div class="flower"><small>FLOWER / COUNTRY</small><small>${preview?'API':'OWNED'}</small><small>NEED</small></div>
+ ${flowers.map(([place,f],i)=>`<label class="flower"><span>${f}<small>${place}</small></span>${num('f'+i,(preview||state.counts)[i])}<b>${p.needed[i]||'✓'}</b></label>`).join('')}
+ <div class="line"><button class="primary">${preview?'Apply API counts':'Save counts'}</button>${preview?'<button type="button" id="cancel">Discard</button>':''}</div></form>`;
+}
+function history(){
+ return '<h3>Daily checklists</h3>'+Object.entries(state.days).sort().reverse().slice(0,14).map(([d,r])=>`<div class="line"><span>${d} · ${r.mode}</span><b>${r.done.length} / ${r.tasks.length}</b></div>${meter(r.done.length,r.tasks.length)}`).join('')+
+ '<h3>Weekly exchanges</h3>'+Object.entries(state.weeks).sort().reverse().slice(0,12).map(([w,v])=>`<div class="line"><span>${w}</span><b>${v} sets</b></div>`).join('')+'<p>Only recorded days and weeks appear. Data stays in this userscript on this browser.</p>';
+}
+function render(){
+ read();
+ root.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
+ const p=plan((tab==='Museum'&&preview)||state.counts,state.goal,state.weeks[week]);
+ $('main').innerHTML=tab==='Today'?syncView(false)+today(p)+linksView():tab==='Museum'?museum(p):tab==='Cash'?financeView(state,day,week):syncView(true)+statsView(state,day,preview)+history();
+ $('footer').textContent=message&&tab!=='Museum'?message:day+' TCT · Resets 00:00 UTC · Week starts Monday';
+}
+function show(open){
+ $('section').hidden=!open;$('#launch').hidden=open;
+ if(open)render();
+}
+root.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.remove!==undefined && alive()){
+  if(b.textContent!=='Remove?'){b.textContent='Remove?';return}
+  state.ledger.splice(Number(b.dataset.remove),1);save();return;
+ }
+ if(b.id==='launch')show(true);
+ if(b.id==='close')show(false);
+ if(b.dataset.tab||b.id==='cancel'||b.id==='customize'){
+  tab=b.dataset.tab||tab;editing=b.id==='customize';message='';preview=null;render();$('main').scrollTop=0;
+ }
+});
+root.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')show(false)});
+root.addEventListener('change',e=>{
+ const x=e.target;
+ if(!alive())return;
+ if(x.matches('select[aria-label="Daily routine"]')){
+  record.mode=x.value;record.tasks=[...state.templates[x.value]];
+  record.done=record.done.filter(t=>record.tasks.includes(t));save();
+ }else if(x.matches('[data-i]')){
+  const t=record.tasks[Number(x.dataset.i)];
+  record.done=x.checked?[...record.done,t]:record.done.filter(s=>s!==t);save();
+ }else if(x.closest('#stock')){
+  const fields=[...root.querySelectorAll('#stock input')];
+  fields.forEach(f=>f.parentNode.querySelector('b').textContent=Math.max(0,state.goal-state.weeks[week]-Number(f.value))||'✓');
+ }
+});
+root.addEventListener('submit',async e=>{
+ e.preventDefault();if(!alive())return;
+ const f=e.target,v=k=>Number(f.elements.namedItem(k).value);
+ switch(f.id){
+ case 'cash':{
+  const date=f.elements.namedItem('date').value,type=categories[v('category')],amount=v('amount');
+  if(!type||date>day||!Number.isSafeInteger(amount)||amount<1)return;
+  (state.ledger??=[]).push({date,type,amount});break;
+ }
+ case 'stats':{
+  const values=[0,1,2,3].map(i=>v('s'+i));
+  if(!values.some(n=>n>0)){message='Enter at least one nonzero stat.';$('footer').textContent=message;return}
+  (state.stats??={})[day]=values;state.target=v('target');break;
+ }
+ case 'pullStats':
+ case 'pullTasks':{
+  if(busy)return;
+  const token=f.querySelector('input').value.trim(),before=state.rev,origin=tab,date=day,stats=f.id==='pullStats';
+  busy=true;preview=null;message='';render();
+  try{
+   const result=stats?await fetchStats(token):await syncTasks(token,day,record.tasks);
+   if(before!==load().rev||date!==dayKey(new Date())||origin!==tab){message='Data changed. Try again.';return}
+   if(stats){preview=result;message='Review the preview and save your snapshot.'}
+   else {record.done=[...new Set([...record.done,...result.done])];save(result.note)}
+  }catch(err){message='Could not sync. Check your key, permissions and connection.'}
+  finally{busy=false;render()}
+  return;
+ }
+ case 'edit':{
+  const tasks=[...new Set($('textarea').value.split('\n').map(t=>t.trim()).filter(Boolean))];
+  if(!tasks.length)return;
+  record.tasks=state.templates[record.mode]=tasks;record.done=record.done.filter(t=>tasks.includes(t));break;
+ }
+ case 'goal':state.goal=v('goal');state.weeks[week]=v('total');break;
+ case 'log':state.weeks[week]+=v('sets');state.counts=state.counts.map(n=>n-v('sets'));state.updated=Date.now();break;
+ case 'stock':state.counts=flowers.map((_,i)=>v('f'+i));state.updated=Date.now();break;
+ case 'sync':{
+  if(busy)return;
+  const token=f.querySelector('input').value.trim(),rev=state.rev;
+  busy=true;preview=null;message='';render();
+  try{
+   const values=await fetchFlowers(token);
+   if(rev===load().rev&&tab==='Museum'){preview=values;message='Preview only. Review all counts below before applying.'}
+   else message='Saved data or tab changed. Preview again.';
+  }catch(err){message='Sync failed. Check the key, permission and connection. Saved counts unchanged.'}
+  finally{busy=false;render()}
+  return;
+ }
+ default:return;
+ }
+ save();
+});
+setInterval(()=>{if(!$('section').hidden&&day!==dayKey(new Date()))alive()},30000);
+})();
