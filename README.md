@@ -1,6 +1,6 @@
 # Torn Compass
 
-[Install v0.3.0 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
+[Install v0.4.0 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
 
 Track a daily routine, choose a flower run, and compare training costs with actual income. Compass only reads data and records your choices. All game actions stay manual.
 
@@ -9,6 +9,12 @@ Track a daily routine, choose a flower run, and compare training costs with actu
 1. Open the install link in a browser with [Tampermonkey](https://www.tampermonkey.net/) enabled. Review the permissions and select Install or Update. If you see source code, use Tampermonkey Dashboard → Utilities → Install from URL with the same link.
 2. Reload Torn and click **Compass** on the left, halfway down. The mobile button uses a compass icon.
 3. Upgrading from 0.1 or 0.2? Update the existing script in the same browser profile to keep its local data. Avoid running two copies. The main branch supplies future updates.
+
+## Personalize Compass
+
+- **Progress → Edit target shares** sets the four percentages independently of the total stat goal. Current shares come from the latest snapshot. Targets start at 29/37/27/7, accept two decimal places, and must total 100%. This does not change Torn Gym.
+- **Today → Add or manage reminders** lets you enter a name and select Every day, Torn City or a destination. Racing starts as a daily reminder. Hunting appears on arrival in South Africa. Remove either in the same menu.
+- Reminders have a separate count across all routines. Check them manually once per TCT day. Visibility uses Torn’s page location attributes without extra API calls. If the page does not report the location, reload it after landing. An identically named routine task takes precedence.
 
 ## Dashboard
 
