@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const source = require('node:fs').readFileSync(__dirname + '/logs.js', 'utf8');
+const source = ['logic','activity','exchange','logs'].map(n=>require('node:fs').readFileSync(__dirname+'/'+n+'.js','utf8')).join('\n');
 const day = '2026-12-23';
 const start = Date.parse(day + 'T00:00:00Z') / 1000;
 class Clock extends Date {
@@ -40,4 +40,31 @@ test('one burst cannot complete all tasks, refill alone is insufficient', async 
 test('rejection and malformed events leave manual tasks untouched', async () => {
   await assert.rejects(run({error:{code:16,error:key}}),e=>!e.message.includes(key)&&/permissions/.test(e.message));
   await assert.rejects(run({log:[null]}),/Incomplete/);
+});
+
+test('complete daily tasks and reminders, preserve overrides and reconcile weekly Museum totals',async()=>{
+ const types=[train,{id:10,title:'Racing race finish'},{id:11,title:'Hunting success'},
+   {id:12,title:'Item use candy'},{id:2210,title:'Item use drug Ecstasy'},
+   {id:2290,title:'Item use drug Xanax'},{id:13,title:'Museum exchange'}];
+ const names=['Morning candy jump','Prepare the overnight Xanax stack','Museum exchange','Check education'];
+ const exchange=(t,n)=>({...row(t,0,types[6]),data:{set:'Flower Set',quantity:n}});
+ const pages=[{logtypes:types},{log:[row(20,0,types[1]),row(25,0,types[2]),row(40,0,types[3]),
+   row(50,0,types[4]),row(100,400),row(36000,0,types[5])]},
+   {log:[exchange(-200,4),exchange(400,2),exchange(400,2)]}];
+ const gm=o=>o.onload({status:200,responseText:JSON.stringify(pages.shift())});
+ const {syncTasks,applyActivity}=Function('GM_xmlhttpRequest','Date',source+';return {syncTasks,applyActivity}')(gm,Clock);
+ const result=await syncTasks(key,day,names);
+ assert.deepEqual(result.done,names.slice(0,3));
+ const s={weeks:{},days:{},templates:{Training:names},counts:[12,12]};
+ applyActivity(s,day,result);applyActivity(s,day,result);
+ assert.deepEqual(s.days[day].checkedReminders,['race','hunt']);
+ assert.deepEqual(s.days[day].done,names.slice(0,3));
+ assert.equal(s.weeks['2026-12-21'],6);assert.deepEqual(s.counts,[12,12]);
+ s.days[day].unchecked=[names[0]];s.days[day].done=[];
+ s.days[day].skippedReminders=['race'];s.days[day].checkedReminders=[];
+ s.exchangeAnchor={week:'2026-12-21',after:start,total:7};
+ applyActivity(s,day,result);applyActivity(s,day,result);
+ assert.equal(s.weeks['2026-12-21'],9);
+ assert.deepEqual(s.days[day].done,names.slice(1,3));
+ assert.deepEqual(s.days[day].checkedReminders,['hunt']);
 });
