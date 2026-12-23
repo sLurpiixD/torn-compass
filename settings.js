@@ -1,6 +1,6 @@
 // Preferences, credentials and movable controls stay outside exported activity.
 const optionsKey='tc.options', secretKey='tc.token', layoutKey='tc.position';
-const prefs=()=>GM_getValue(optionsKey,{auto:true,inventory:true,stats:true,training:true});
+const prefs=()=>({auto:true,inventory:true,stats:true,training:true,cash:true,...GM_getValue(optionsKey,{})});
 const savedToken=()=>GM_getValue(secretKey,'');
 const intervalMs=15*60*1000;
 let dirty=false;
@@ -14,6 +14,7 @@ function settingsView(){
  ${toggle('inventory','Flowers · user inventory')}
  ${toggle('stats','Battle stats · user battlestats')}
  ${toggle('training','Activity logs · gym, races, hunts, drugs & Museum')}
+ ${toggle('cash','Cash logs · sales, purchases and faction income')}
  <p>Saving with auto-sync on starts a pull. Synced values replace today’s stats and current flower counts. Manual edits have a 15-minute hold.</p>
  <div class="line"><button class="primary">Save settings</button>${savedToken()?'<button type="button" id="forget">Forget key</button>':''}</div></form>
  <h3>Data log</h3>
@@ -24,8 +25,8 @@ function settingsView(){
  <button id="resetPosition">Reset positions</button>`;
 }
 function exportActivity(){
- const {split,reminders,stats,ledger,days,weeks,goal,target,counts,updated,syncLog}=load();
- const blob=new Blob([JSON.stringify({exported:new Date(),flowers,counts,updated,split,reminders,stats,ledger,days,weeks,goal,target,syncLog},null,2)],{type:'application/json'});
+ const {split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,counts,updated,syncLog}=load();
+ const blob=new Blob([JSON.stringify({exported:new Date(),flowers,counts,updated,split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,syncLog},null,2)],{type:'application/json'});
  const a=document.createElement('a');
  a.download='Torn-Compass-'+dayKey()+'.json';a.href=URL.createObjectURL(blob);
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
@@ -81,7 +82,7 @@ function saveOptions(form){
  const get=name=>form.elements.namedItem(name);
  const token=get('token').value.trim();
  if(token&&!/^[a-zA-Z0-9]{16}$/.test(token)){$('footer').textContent='Enter a valid 16-character key.';return}
- const opt=Object.fromEntries(['auto','inventory','stats','training'].map(k=>[k,get(k).checked]));
+ const opt=Object.fromEntries(['auto','inventory','stats','training','cash'].map(k=>[k,get(k).checked]));
  if(token)GM_setValue(secretKey,token);
  GM_setValue(optionsKey,opt);
  message='Settings saved.';render();
@@ -91,7 +92,7 @@ async function syncAll(reason){
  const token=savedToken(),opt=prefs(),automatic=reason==='auto';
  if(!token||busy||dirty||editing||preview)return;
  if(automatic&&(!opt.auto||document.visibilityState!=='visible'||Date.now()-GM_getValue('tc.at',0)<intervalMs))return;
- if(!opt.inventory&&!opt.stats&&!opt.training){$('footer').textContent='Enable a data source in Settings.';return}
+ if(!opt.inventory&&!opt.stats&&!opt.training&&!opt.cash){$('footer').textContent='Enable a data source in Settings.';return}
  const run=async()=>{
   if(busy||dirty||token!==savedToken()||automatic&&Date.now()-GM_getValue('tc.at',0)<intervalMs)return;
   const start=Date.now(),date=dayKey(),orig=load(),tasks=orig.days[date]?.tasks||orig.templates.Training;
@@ -113,6 +114,7 @@ async function syncAll(reason){
    await pull('inventory',()=>fetchFlowers(token));
    await pull('stats',()=>fetchStats(token));
    await pull('training',()=>syncTasks(token,date,tasks));
+   await pull('cash',()=>syncCash(token,date));
    if(dayKey()!==date||(!stop&&token!==savedToken())||JSON.stringify(opt)!==JSON.stringify(prefs()))return;
    const fresh=load();
    if(results.inventory&&fresh.updated===orig.updated){
@@ -125,6 +127,7 @@ async function syncAll(reason){
     const applied=applyActivity(fresh,date,results.training);
     item.matched=applied.matched;notes.push(applied.note);
    }
+   if(results.cash)notes.push(applyCash(fresh,date,results.cash));
    item.summary=notes.join(' · ')||'No updates';
    fresh.syncLog=[item,...(fresh.syncLog||[])].slice(0,100);
    fresh.rev=crypto.randomUUID();
