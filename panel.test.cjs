@@ -5,10 +5,16 @@ const storage=new Map(),timer=[],calls=[];
 function fake(){return {style:{},offsetWidth:100,offsetHeight:40,addEventListener(t,h){this[t]=h},
  setPointerCapture(){},getBoundingClientRect(){return {left:parseInt(this.style.left),top:parseInt(this.style.top)}}}}
 const dataset={country:'torn',abroad:'false'};
+let offset=0;
+class Clock extends Date {
+ constructor(...args){super(...(args.length?args:[Date.now()+offset]))}
+ static now(){return Date.now()+offset}
+}
 let invalid=false;
 const root={querySelector:s=>nodes[s]??=fake(),querySelectorAll:()=>[],addEventListener:(e,h)=>events[e]=h};
 let saved;
 vm.runInNewContext(fs.readFileSync('Torn-Compass.user.js','utf8'),{
+ Date:Clock,
  navigator:{},innerWidth:1200,innerHeight:900,window:{addEventListener(){}},ResizeObserver:class{observe(){}},document:{addEventListener(){},visibilityState:"visible",createElement:()=>({attachShadow:()=>root}),body:{dataset,append(){}}},crypto,setInterval(fn,n){if(n===60000)timer.push(fn)},
  GM_getValue:(k,d)=>structuredClone(storage.get(k)??d),GM_setValue:(k,d)=>{storage.set(k,structuredClone(d));if(k==="compass.v1")saved=structuredClone(d)},
  GM_xmlhttpRequest:o=>{calls.push(o.url);const data=invalid?{error:{code:2}}:o.url.includes('battlestats')?{battlestats:Object.fromEntries(['strength','defense','speed','dexterity'].map(k=>[k,{value:42}]))}:{inventory:{items:[{id:276,amount:23}]}};
@@ -33,8 +39,18 @@ const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elemen
  await submit('sync');assert.match(html(),/value="23"/);assert.equal(saved.counts[2],5);click('cancel');
  click('','Progress');assert.match(html(),/5 sets/);assert(!JSON.stringify(saved).includes('0123456789abcdef'));
  const date=new Date().toISOString().slice(0,10);
- await submit('stats',{s0:29,s1:37,s2:27,s3:7,target:10000000});
+ await submit('milestone',{target:'100m'});
+ assert.equal(saved.target,100000000);
+ assert.equal(saved.stats,undefined);
+ await submit('stats',{s0:29,s1:37,s2:27,s3:7});
  assert.deepEqual(saved.stats[date],[29,37,27,7]);
+ assert.equal(saved.target,100000000);
+ await submit('milestone',{target:'20m'});
+ assert.equal(saved.target,20000000);
+ assert.deepEqual(saved.stats[date],[29,37,27,7]);
+ await submit('milestone',{target:'-1m'});
+ assert.equal(saved.target,20000000);
+ assert.match(nodes['#milestoneNote'].textContent,/positive whole-stat goal/);
  await submit('split',{share0:30,share1:38,share2:27,share3:6});
  assert.match(nodes['#splitNote'].textContent,/100%/);assert.equal(saved.split,undefined);
  await submit('split',{share0:30,share1:38,share2:27,share3:5});
@@ -64,6 +80,21 @@ const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elemen
  invalid=true;click('pull');await new Promise(setImmediate);assert.equal(storage.get('tc.token'),'');
  assert.equal(saved.stats[date][0],42);
  assert.equal(calls.length,num+3);
+ // Tomorrow's checklist starts fresh, while previous checked reminders and
+ // routine edits survive and the configured goal remains unchanged.
+ click('','Today');
+ events.change({target:{matches:x=>x==='[data-reminder]',dataset:{reminder:'race'},checked:true}});
+ const yesterday=structuredClone(saved.days[date]);
+ offset=86400000;
+ const tomorrow=new Clock().toISOString().slice(0,10);
+ click('','Today');
+ assert.match(html(),/0 \/ 1 tasks/);
+ assert.doesNotMatch(html(),/data-reminder="race" checked/);
+ events.change({target:{matches:x=>x==='[data-reminder]',dataset:{reminder:'race'},checked:true}});
+ assert.deepEqual(saved.days[date],yesterday);
+ assert.deepEqual(saved.days[tomorrow].checkedReminders,['race']);
+ assert.equal(saved.target,20000000);
+ assert.equal(saved.counts[2],23);
  console.log('Panel, dragging, key removal, manual and scheduled sync passed');
 })();
 
