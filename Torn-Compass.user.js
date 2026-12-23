@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.4.0
+// @version      0.4.1
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
@@ -235,6 +235,32 @@ async function fetchStats(token) {
   return values;
 }
 
+// Parse exact whole-stat milestones without floating-point rounding.
+function parseMilestone(input) {
+  const text = String(input ?? '').trim();
+  if (text.length > 40) return null;
+  const match = /^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d+))?\s*([kmbt])?$/i.exec(text);
+  if (!match) return null;
+  const fraction = match[2] || '';
+  const suffix = match[3]?.toLowerCase() || '';
+  const zeros = {'':0,k:3,m:6,b:9,t:12}[suffix];
+  const divisor = 10n ** BigInt(fraction.length);
+  const scaled = BigInt(match[1].replaceAll(',','') + fraction) * 10n ** BigInt(zeros);
+  if (scaled % divisor !== 0n) return null;
+  const result = scaled / divisor;
+  return result > 0n && result <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(result) : null;
+}
+
+function milestoneLabel(n) {
+  for (const [unit,suffix] of [[1e12,'t'],[1e9,'b'],[1e6,'m'],[1e3,'k']]) {
+    if (n >= unit) {
+      const short = (n/unit).toFixed(3).replace(/\.?0+$/,'') + suffix;
+      if (parseMilestone(short) === n) return short;
+    }
+  }
+  return n.toLocaleString('en-US');
+}
+
 function statsView(state, day, preview = null) {
   const names = ['Strength','Defense','Speed','Dexterity'], split = state.split || [29,37,27,7];
   const fmt = n => n.toLocaleString('en-US',{maximumFractionDigits:1});
@@ -260,6 +286,12 @@ function statsView(state, day, preview = null) {
     <div class="line"><strong>${values ? fmt(total) : 'No data'}</strong><small>${preview ? 'UNSAVED PREVIEW' : esc(latest || '')}</small></div>
     ${meter(total,target)}
     <div class="line"><span>Goal ${fmt(target)}</span><b>${total >= target ? 'Goal reached' : fmt(total/target*100)+'%'}</b></div>
+    <form id="milestone">
+      <div class="line"><label for="milestoneInput">Total goal</label><input type="text" id="milestoneInput" name="target" list="milestones" required maxlength="40" style="width:130px" value="${esc(milestoneLabel(target))}" placeholder="10m"><button>Save goal</button></div>
+      <datalist id="milestones">${['1m','5m','10m','20m','50m','100m','250m','500m','1b','10b'].map(v=>`<option value="${v}"></option>`).join('')}</datalist>
+      <small>Use k, m, b or t. E.g. 10m, 20m, 100m.</small>
+      <p id="milestoneNote" role="status"></p>
+    </form>
     <p>${pace}</p>
     ${values ? '<small>CURRENT SHARE / TARGET SHARE</small>' + names.map((name,i) =>
       `<div class="line"><span>${name} &middot; ${fmt(values[i])}</span><b>${total ? (values[i]/total*100).toFixed(1)+'%' : '-'} / ${split[i]}%</b></div>`).join('') : ''}
@@ -268,10 +300,9 @@ function statsView(state, day, preview = null) {
       ${names.map((name,i)=>`<label class="line">${name} (%) <input type="number" required min="0" max="100" step="0.01" name="share${i}" value="${split[i]}"></label>`).join('')}
       <p role="status" id="splitNote"></p><button class="primary">Save target shares</button></form>
     </details>
-    <details ${!values || preview ? 'open' : ''}><summary>${preview ? 'Review stats' : 'Enter stats &amp; goal'}</summary>
+    <details ${!values || preview ? 'open' : ''}><summary>${preview ? 'Review stats' : 'Enter stats'}</summary>
       <form id="stats">
       ${names.map((name,i) => `<label class="line">${name} ${field('s'+i,preview?.[i] ?? saved[day]?.[i] ?? '',0)}</label>`).join('')}
-      <label class="line">Total goal ${field('target',target,1)}</label>
       <p>Use base stats before modifiers. Saving replaces any snapshot for ${esc(day)} TCT.</p>
       <button class="primary">Save snapshot</button></form>
     </details>
@@ -495,7 +526,7 @@ footer{max-height:5.5em;overflow:auto}
 </style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.4</small><button id="close" aria-label="Close">×</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.4.1</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
@@ -561,7 +592,7 @@ function today(p){
  tasks.map((t,i)=>`<label class="task"><input type="checkbox" data-i="${i}" ${done.includes(t)?'checked':''}><span>${esc(t)}</span></label>`).join('')+
  '<button id="customize">Edit routine</button>'}
  ${editing?'':remindersView()}
- <p>Use Settings to sync gym tasks. Check other tasks manually. Each new day starts with Training.</p>`;
+ <p>Resets at 00:00 TCT. Settings can sync gym tasks automatically. Other tasks and reminders are checked manually. Each new day starts with Training.</p>`;
 }
 function museum(p){
  const n=state.weeks[week];
@@ -664,10 +695,18 @@ root.addEventListener('submit',async e=>{
   if(!type||date>day||!Number.isSafeInteger(amount)||amount<1)return;
   (state.ledger??=[]).push({date,type,amount});break;
  }
+ case 'milestone':{
+  const target=parseMilestone(f.elements.namedItem('target').value);
+  if(target===null){$('#milestoneNote').textContent='Enter a positive whole-stat goal, such as 10m or 1b.';return}
+  const pending=preview;
+  state.target=target;save('Milestone saved.');
+  if(pending){preview=pending;render()}
+  return;
+ }
  case 'stats':{
   const values=[0,1,2,3].map(i=>v('s'+i));
   if(!values.some(n=>n>0)){message='Enter at least one nonzero stat.';$('footer').textContent=message;return}
-  (state.hold??={}).stats=Date.now();(state.stats??={})[day]=values;state.target=v('target');break;
+  (state.hold??={}).stats=Date.now();(state.stats??={})[day]=values;break;
  }
  case 'pullStats':
  case 'pullTasks':{
