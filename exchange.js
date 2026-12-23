@@ -5,10 +5,12 @@ function flowerExchange(row) {
   const clean = s => typeof s === 'string' ? s.trim().toLowerCase().replace(/[ _-]+/g, ' ') : '';
   const event = clean(title);
   const flower = /^(?:exotic )?flowers?(?: sets?)?$/;
+  const confirmedId=row.details?.id===7000;
   const generic = /^museum (?:exchange|exchanged)(?: (?:items?|sets?))?$/;
   const specific = /^museum (?:(?:exchange|exchanged) (?:exotic )?flowers?(?: sets?)?|(?:exotic )?flowers?(?: sets?)? exchange)$/;
-  if (!generic.test(event) && !specific.test(event)) return 0;
+  if (!confirmedId && !generic.test(event) && !specific.test(event)) return 0;
   const labels = [data.set, data.set_name].filter(v => v !== undefined);
+  if (/\b(?:fail\w*|cancel\w*)\b/i.test(title)) return 0;
   if ((!labels.length && !specific.test(event)) || labels.some(v => !flower.test(clean(v)))) return 0;
   const integer = n => Number.isSafeInteger(n) ? n :
     typeof n === 'string' && /^\d{1,5}$/.test(n) ? Number(n) : NaN;
