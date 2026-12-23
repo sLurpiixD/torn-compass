@@ -1,15 +1,20 @@
 const assert=require('node:assert/strict');
 const vm=require('node:vm'),fs=require('node:fs');
 const events={},nodes={};
-const root={querySelector:s=>nodes[s]??={},querySelectorAll:()=>[],addEventListener:(e,h)=>events[e]=h};
+const storage=new Map(),timer=[],calls=[];
+function fake(){return {style:{},offsetWidth:100,offsetHeight:40,addEventListener(t,h){this[t]=h},
+ setPointerCapture(){},getBoundingClientRect(){return {left:parseInt(this.style.left),top:parseInt(this.style.top)}}}}
+let invalid=false;
+const root={querySelector:s=>nodes[s]??=fake(),querySelectorAll:()=>[],addEventListener:(e,h)=>events[e]=h};
 let saved;
 vm.runInNewContext(fs.readFileSync('Torn-Compass.user.js','utf8'),{
- document:{createElement:()=>({attachShadow:()=>root}),body:{append(){}}},crypto,setInterval(){},
- GM_getValue:(k,d)=>structuredClone(saved||d),GM_setValue:(k,d)=>saved=structuredClone(d),
- GM_xmlhttpRequest:o=>o.onload({status:200,responseText:JSON.stringify({inventory:{items:[{id:276,amount:23}]}})})
+ navigator:{},innerWidth:1200,innerHeight:900,window:{addEventListener(){}},ResizeObserver:class{observe(){}},document:{addEventListener(){},visibilityState:"visible",createElement:()=>({attachShadow:()=>root}),body:{append(){}}},crypto,setInterval(fn,n){if(n===60000)timer.push(fn)},
+ GM_getValue:(k,d)=>structuredClone(storage.get(k)??d),GM_setValue:(k,d)=>{storage.set(k,structuredClone(d));if(k==="compass.v1")saved=structuredClone(d)},
+ GM_xmlhttpRequest:o=>{calls.push(o.url);const data=invalid?{error:{code:2}}:o.url.includes('battlestats')?{battlestats:Object.fromEntries(['strength','defense','speed','dexterity'].map(k=>[k,{value:42}]))}:{inventory:{items:[{id:276,amount:23}]}};
+ o.onload({status:200,responseText:JSON.stringify(data)})}
 });
 const click=(id,tab)=>events.click({target:{closest:()=>({id,dataset:{tab}})}}),html=()=>nodes.main.innerHTML;
-const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elements:{namedItem:k=>({value:values[k]})},querySelector:()=>({value:'0123456789abcdef'})}});
+const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elements:{namedItem:k=>({value:values[k],checked:!!values[k]})},querySelector:()=>({value:'0123456789abcdef'})}});
 (async()=>{
  click('launch');assert.match(html(),/400E/);
  events.change({target:{matches:x=>x==='[data-i]',dataset:{i:0},checked:true}});assert.match(html(),/1 \/ 8 tasks/);
@@ -27,5 +32,24 @@ const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elemen
  await submit('cash',{category:3,amount:850000,date});
  assert.match(html(),/9,150,000/);assert.equal(saved.ledger.length,2);
  click('','Today');assert.match(html(),/VaultPilot/);assert.match(html(),/gym.php/);
- console.log('Simulated panel flow passed');
+ click('close');const launcher=nodes['#launch'];
+ const pointer={isPrimary:true,button:0,target:{closest:()=>null},pointerId:4,clientX:10,clientY:20};
+ launcher.pointerdown(pointer);launcher.pointermove({...pointer,clientX:3000,clientY:5000});launcher.pointerup(pointer);
+ assert.deepEqual(storage.get('tc.position').launch,[1100,860]);
+ click('launch');click('','Settings');click('resetPosition');click('close');assert.equal(launcher.style.left,'12px');click('launch');
+ const token='0123456789abcdef';
+ await submit('preferences',{token,auto:true,inventory:true,stats:true});
+ await new Promise(setImmediate);
+ assert.equal(saved.stats[date][0],29);assert.equal(saved.counts[2],5);
+ assert.match(saved.syncLog[0].summary,/held/);
+ saved.hold={};storage.set('compass.v1',saved);storage.set('tc.at',0);
+ await timer[0]();assert.equal(saved.counts[2],23);assert.equal(saved.stats[date][0],42);
+ const num=calls.length;await timer[0]();assert.equal(calls.length,num);
+ assert(!JSON.stringify(saved).includes(token));assert(!html().includes(token));
+ click('pull');await new Promise(setImmediate);assert.equal(calls.length,num+2);
+ invalid=true;click('pull');await new Promise(setImmediate);assert.equal(storage.get('tc.token'),'');
+ assert.equal(saved.stats[date][0],42);
+ assert.equal(calls.length,num+3);
+ console.log('Panel, dragging, key removal, manual and scheduled sync passed');
 })();
+
