@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.4.1
+// @version      0.5.0
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
@@ -40,7 +40,7 @@ const mark='<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><
 root.innerHTML=`<style>/* CSS */</style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.4.1</small><button id="close" aria-label="Close">×</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.5.0</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
@@ -106,17 +106,19 @@ function today(p){
  tasks.map((t,i)=>`<label class="task"><input type="checkbox" data-i="${i}" ${done.includes(t)?'checked':''}><span>${esc(t)}</span></label>`).join('')+
  '<button id="customize">Edit routine</button>'}
  ${editing?'':remindersView()}
- <p>Resets at 00:00 TCT. Settings can sync gym tasks automatically. Other tasks and reminders are checked manually. Each new day starts with Training.</p>`;
+ <p>Resets at 00:00 TCT. Enable Activity logs in Settings to check supported tasks. Manual corrections last until reset.</p>
+ ${record.activityNote?'<p>'+esc(record.activityNote)+'</p>':''}<p> Each new day starts with Training.</p>`;
 }
 function museum(p){
  const n=state.weeks[week];
  return `<div class="line"><strong>${n} / ${state.goal} sets</strong><small>WEEK OF ${week}</small></div>${meter(n,state.goal)}
  <div class="line stats">${[['Ready',p.ready],['Still to collect',p.missing],['Surplus',p.surplus]].map(([label,v])=>`<div><strong>${state.updated?v:'—'}</strong>${label}</div>`).join('')}</div>
  <div class="call"><small>LONG TRIPS FIRST</small>${route(p)}</div>
+ <p>Activity logs count recognized flower exchanges. Sync inventory separately for current stock. Correct the weekly total if a trade is missing.</p>
  <details><summary>Weekly goal &amp; exchange total</summary>
  <form id="goal"><label class="line">Weekly goal ${num('goal',state.goal,1)}</label><label class="line">Already exchanged ${num('total',n)}</label>
  <p>Correct the weekly total here. This leaves inventory unchanged.</p><button>Save totals</button></form></details>
- ${!preview&&state.updated&&p.ready?`<form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>After exchanging in Torn, log here before syncing. This subtracts one of each flower per set.</p></form>`:''}
+ ${!preview&&state.updated&&p.ready?`<form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>Manual fallback only. Use once before syncing any unrecorded exchange. Subtracts one of each flower per set.</p></form>`:''}
  <details ${preview||busy||message?'open':''}><summary>Sync from Torn API</summary>
  <p>Optional. Use a key with user inventory access. Uses the saved key if available. Cached counts may lag behind purchases or exchanges.</p>
  <form id="sync" class="line">${savedToken()?'<small>Using saved key</small>':'<input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':'Preview'}</button></form></details>
@@ -170,7 +172,9 @@ root.addEventListener('change',e=>{
  if(x.matches('[data-reminder]')){
   const ids=new Set(record.checkedReminders||[]);
   if(x.checked)ids.add(x.dataset.reminder);else ids.delete(x.dataset.reminder);
-  record.checkedReminders=[...ids];save();return;
+  const skipped=new Set(record.skippedReminders||[]);
+  if(x.checked)skipped.delete(x.dataset.reminder);else skipped.add(x.dataset.reminder);
+  record.skippedReminders=[...skipped];record.checkedReminders=[...ids];save();return;
  }
  if(x.matches('select[aria-label="Daily routine"]')){
   record.mode=x.value;record.tasks=[...state.templates[x.value]];
@@ -231,8 +235,8 @@ root.addEventListener('submit',async e=>{
    const result=stats?await fetchStats(token):await syncTasks(token,day,record.tasks);
    if(before!==load().rev||date!==dayKey(new Date())||origin!==tab){message='Data changed. Try again.';return}
    if(stats){preview=result;message='Review the preview and save your snapshot.'}
-   else {record.done=[...new Set([...record.done,...result.done])];save(result.note)}
-  }catch(err){message='Could not sync. Check your key, permissions and connection.'}
+   else {save(applyActivity(state,day,result).note)}
+  }catch(err){message=stats?'Check your battle stats permission.':'Check your connection and full access to personal logs.'}
   finally{busy=false;render()}
   return;
  }
@@ -241,8 +245,14 @@ root.addEventListener('submit',async e=>{
   if(!tasks.length)return;
   record.tasks=state.templates[record.mode]=tasks;record.done=record.done.filter(t=>tasks.includes(t));break;
  }
- case 'goal':state.goal=v('goal');state.weeks[week]=v('total');break;
- case 'log':(state.hold??={}).inventory=Date.now();state.weeks[week]+=v('sets');state.counts=state.counts.map(n=>n-v('sets'));state.updated=Date.now();break;
+ case 'goal':
+  state.goal=v('goal');
+  if(v('total')!==state.weeks[week]){
+   state.weeks[week]=v('total');
+   state.exchangeAnchor={week,after:Math.floor(Date.now()/1000),total:v('total')};
+  }
+  break;
+ case 'log':(state.hold??={}).inventory=Date.now();state.weeks[week]+=v('sets');state.exchangeAnchor={week,after:Math.floor(Date.now()/1000),total:state.weeks[week]};state.counts=state.counts.map(n=>n-v('sets'));state.updated=Date.now();break;
  case 'stock':(state.hold??={}).inventory=Date.now();state.counts=flowers.map((_,i)=>v('f'+i));state.updated=Date.now();break;
  case 'sync':{
   if(busy)return;
