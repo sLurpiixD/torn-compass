@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.4.1
+// @version      0.5.0
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
@@ -115,16 +115,68 @@ function financeView(state,day,week){
  ${entries.map((x,i)=>`<div class="line"><span><small>${esc(x.date)}</small><br>${esc(x.type)}</span><b>${money(incomeTypes.includes(x.type)?x.amount:-x.amount)}</b><button data-remove="${i}" aria-label="Remove transaction">×</button></div>`).reverse().join('')||'<p>No transactions yet.</p>'}`;
 }
 function syncView(stats){
- return `<details><summary>${stats?'Import battle stats':'Check gym logs'}</summary>
- <p>Optional. Requires ${stats?'user battlestats':'user log and torn logtypes'}. Configure your saved key in Settings. ${stats?'Review before saving.':'Matches the default 400E, refill and later training tasks. Review any checked boxes.'}</p>
+ return `<details><summary>${stats?'Import battle stats':'Check activity logs'}</summary>
+ <p>Optional. Requires ${stats?'user battlestats':'full access to user log and torn logtypes'}. Configure your saved key in Settings. ${stats?'Review before saving.':'Checks gym sessions, Racing, Hunting, candy jumps, drug use and flower exchanges. Review any checked boxes.'}</p>
  <form class="line" id="${stats?'pullStats':'pullTasks'}">${savedToken()?'<small>Using saved key</small>':'<input type="password" autocomplete="off" required placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':stats?'Preview':'Check logs'}</button></form></details>`;
 }
 
 
+// Use the API's current title catalog. Joining a race or buying an item
+// doesn't demonstrate completion. Unknown events stay manual.
+function activityCandidate(type) {
+  const title = String(type?.title || '').trim();
+  if (/\b(?:overdose\w*|fail\w*|cancel\w*|crash\w*|timeout|join\w*|leave|left|abandon\w*|retire\w*|disqualif\w*|withdraw\w*|start\w*|create\w*|upgrade\w*|purchase\w*|dnf)\b/i.test(title)) return false;
+  return [2210,2290].includes(type?.id) ||
+    /^(?:racing race|race|hunting|hunt|(?:item use|use|consume) (?:candy|drug|xanax|ecstasy)|drug use)\b/i.test(title);
+}
+
+function activityType(row) {
+  const title = String(row?.details?.title || '').trim().toLowerCase();
+  const id = row?.details?.id;
+  if (!title || !activityCandidate({id,title})) return '';
+  const data = row.data || {};
+  if (data.overdose || data.crashed || data.dnf || data.success === false || data.success === 0) return '';
+  if (id === 2290 || /^(?:item use|use|consume|drug use) (?:drug )?xanax$/.test(title)) return 'xanax';
+  if (id === 2210 || /^(?:item use|use|consume|drug use) (?:drug )?ecstasy$/.test(title)) return 'ecstasy';
+  if (/^(?:item use|use|consume) candy$/.test(title)) return 'candy';
+  if (/^(?:racing race|race)\b/.test(title)) {
+    const position = Number(data.position ?? data.placement ?? data.place);
+    if (/\b(?:finish(?:ed)?|completed?|won|win)\b/.test(title) ||
+        (data.race_id && Number.isInteger(position) && position > 0)) return 'race';
+  }
+  if (/^(?:hunting|hunt)\b/.test(title) && !/\b(?:skill|level|license|licence|equipment)\b/.test(title)) {
+    if (/\b(?:kill(?:ed)?|success(?:ful)?|completed?|hunt)\b/.test(title) ||
+        Number(data.energy_used) > 0 || Number(data.income ?? data.money_gained ?? data.money) > 0) return 'hunt';
+  }
+  return '';
+}
+
+// Accept only identifiable flower exchanges. Points alone can also mean plushies.
+function flowerExchange(row) {
+  const title = row?.details?.title, data = row?.data;
+  if (typeof title !== 'string' || !data || data.success === false || data.success === 0) return 0;
+  const clean = s => typeof s === 'string' ? s.trim().toLowerCase().replace(/[ _-]+/g, ' ') : '';
+  const event = clean(title);
+  const flower = /^(?:exotic )?flowers?(?: sets?)?$/;
+  const generic = /^museum (?:exchange|exchanged)(?: (?:items?|sets?))?$/;
+  const specific = /^museum (?:(?:exchange|exchanged) (?:exotic )?flowers?(?: sets?)?|(?:exotic )?flowers?(?: sets?)? exchange)$/;
+  if (!generic.test(event) && !specific.test(event)) return 0;
+  const labels = [data.set, data.set_name].filter(v => v !== undefined);
+  if ((!labels.length && !specific.test(event)) || labels.some(v => !flower.test(clean(v)))) return 0;
+  const integer = n => Number.isSafeInteger(n) ? n :
+    typeof n === 'string' && /^\d{1,5}$/.test(n) ? Number(n) : NaN;
+  const quantities = [data.quantity, data.sets, data.set_quantity].filter(v => v !== undefined);
+  const count = integer(quantities[0]);
+  if (!(count >= 1 && count <= 1000) || quantities.some(v => integer(v) !== count)) return 0;
+  for (const pts of [data.points_received, data.points]) {
+    if (pts !== undefined && ![count * 10, count * 11].includes(integer(pts))) return 0;
+  }
+  return count;
+}
+
 // Resolve event IDs from Torn instead of downloading unrelated personal logs.
 async function syncTasks(token, day, tasks) {
   const labels = ['Train stacked energy · 400E', 'Refill and train · 150E', 'Train later · 100E'];
-  if (!tasks.some(t => labels.includes(t))) return {done: [], note: 'This routine has no supported gym tasks.'};
   if (day !== new Date().toISOString().slice(0, 10)) throw new Error('Day changed. Refresh and retry.');
   const start = Date.parse(day + 'T00:00:00Z') / 1000;
   const end = Math.floor(Date.now() / 1000);
@@ -148,7 +200,7 @@ async function syncTasks(token, day, tasks) {
     try { body = JSON.parse(result.responseText); } catch { throw invalid(); }
     if ([1,2,10,13,18].includes(body?.error?.code)) throw Object.assign(new Error('Invalid or disabled key.'),{invalidKey:true});
   if (body?.error?.code===5) throw Object.assign(new Error('Torn API rate limit reached.'),{limit:true});
-  if (body?.error?.code === 5) throw new Error('API limit reached. Retry in a minute.');
+  if (body?.error?.code===16) throw new Error('Check permissions. Torn requires full access for personal logs.');
     if (body?.error) throw new Error('Check your API key permissions for user log and torn logtypes.');
     if (!body) throw invalid();
     return body;
@@ -157,31 +209,48 @@ async function syncTasks(token, day, tasks) {
   const refill = /^(?=.*\benergy\b)(?=.*\brefill\b)(?!.*\b(?:fail\w*|nerve|casino|token|coupon)\b)/i;
   const {logtypes} = await get('torn/logtypes');
   if (!Array.isArray(logtypes)) throw invalid();
-  const ids = logtypes.filter(x => Number.isSafeInteger(x?.id) && (gym.test(x.title) || refill.test(x.title))).map(x => x.id);
-  if (!ids.length) throw invalid();
-  const seen = new Set(), events = [];
-  let cursor = '', incomplete = false;
-  for (let page = 0; page < 5; page++) {
-    const data = await get('user/log?log=' + ids.join(',') + '&limit=100&from=' + start +
-      (cursor ? '&nanostamp=' + encodeURIComponent(cursor) : '&to=' + end));
-    const rows = data.log ?? data.logs;
-    if (!Array.isArray(rows)) throw invalid();
-    for (const row of rows) {
-      if (!row?.id || !Number.isFinite(row.timestamp) || !row.details?.title) throw invalid();
-      if (seen.has(row.id) || row.timestamp < start || row.timestamp > end || row.timestamp >= start + 86400) continue;
-      seen.add(row.id);
-      if (refill.test(row.details.title)) events.push({time: row.timestamp, refill: true});
-      if (gym.test(row.details.title)) {
-        const energy = row.data?.energy_used;
-        if (Number.isSafeInteger(energy) && energy > 0) events.push({time: row.timestamp, energy});
-        else incomplete = true;
+  const catalog=logtypes.filter(x=>Number.isSafeInteger(x?.id)&&typeof x.title==='string');
+  const ids=catalog.filter(x=>gym.test(x.title)||refill.test(x.title)||activityCandidate(x)).map(x=>x.id);
+  const museums=catalog.filter(x=>/\bmuseum\b/i.test(x.title)).map(x=>x.id);
+  if(!ids.length&&!museums.length)throw invalid();
+  const seen=new Set(),events=[],actions=[],exchanges=[];
+  let incomplete=false,museumUnknown=false;
+  async function scan(selected,from,isMuseum){
+    if(!selected.length)return;
+    let cursor='';
+    for(let page=0;page<5;page++){
+      const data=await get('user/log?log='+selected.join(',')+'&limit=100&from='+from+
+        (cursor?'&nanostamp='+encodeURIComponent(cursor):'&to='+end));
+      const rows=data.log??data.logs;
+      if(!Array.isArray(rows))throw invalid();
+      for(const row of rows){
+        if(!row?.id||!Number.isFinite(row.timestamp)||!row.details?.title)throw invalid();
+        if(seen.has(row.id)||row.timestamp<from||row.timestamp>end||row.timestamp>=start+86400)continue;
+        seen.add(row.id);
+        const time=row.timestamp;
+        if(isMuseum){
+          const count=flowerExchange(row);
+          if(count)exchanges.push({time,count});
+          else museumUnknown=true;
+          continue;
+        }
+        const type=activityType(row);
+        if(type)actions.push({type,time});
+        if(refill.test(row.details.title))events.push({time,refill:true});
+        if(gym.test(row.details.title)){
+          const energy=row.data?.energy_used;
+          if(Number.isSafeInteger(energy)&&energy>0)events.push({time,energy});
+          else incomplete=true;
+        }
       }
+      const next=data._metadata?.nanostamp;
+      if(!rows.length||(!data._metadata?.links?.prev&&rows.length<100))break;
+      if(!next||next===cursor||page===4){incomplete=true;break}
+      cursor=next;
     }
-    const next = data._metadata?.nanostamp;
-    if (!rows.length || (!data._metadata?.links?.prev && rows.length < 100)) break;
-    if (!next || next === cursor || page === 4) { incomplete = true; break; }
-    cursor = next;
   }
+  await scan(ids,start,false);
+  if(museums.length)await scan(museums,start-((new Date(start*1000).getUTCDay()+6)%7)*86400,true);
   // A burst of 400E within 15 min is evidence of a stack. Require a
   // separate 150E after a refill, and a later session for the final 100E.
   events.sort((a,b) => a.time - b.time);
@@ -202,12 +271,45 @@ async function syncTasks(token, day, tasks) {
     if (at550 !== null && time - at550 >= 900) later += energy;
     if (later >= 100) matched.add(labels[2]);
   }
+  const flags=new Set(actions.map(a=>a.type));
+  // Candy followed by Ecstasy and at least 400E trained in the same 15-minute window.
+  for(const ec of actions.filter(a=>a.type==='ecstasy')){
+    const candy=actions.some(a=>a.type==='candy'&&a.time<=ec.time&&ec.time-a.time<=900);
+    const trained=events.reduce((n,e)=>n+(e.time>=ec.time&&e.time-ec.time<=900?e.energy||0:0),0);
+    if(candy&&trained>=400)flags.add('jump');
+  }
+  if(exchanges.some(x=>x.time>=start))flags.add('museum');
+  const names=new Map([['racing','race'],['hunting','hunt'],['xanax','xanax'],['take xanax','xanax'],
+    ['ecstasy','ecstasy'],['take ecstasy','ecstasy'],['morning candy jump','jump'],['candy jump','jump'],
+    ['museum exchange','museum'],['exchange flower sets','museum']]);
+  if(actions.some(a=>a.type==='xanax'&&a.time>=start+10*3600&&a.time<start+16*3600))
+    flags.add('night');
+  names.set('prepare the overnight xanax stack','night');
+  const matches=name=>flags.has(names.get(name.trim().toLowerCase()));
   return {
-    done: tasks.filter(t => matched.has(t)),
-    note: (incomplete ? 'Partial logs. At least ' : '') + total + 'E trained today. Check other tasks manually.'
+    done: tasks.filter(t=>matched.has(t)||matches(t)),matches,exchanges,
+    note:(incomplete?'Partial logs. At least ':'')+total+'E trained today.'+
+      (museumUnknown?' Unrecognized Museum entries skipped.':'')
   };
 }
 
+function applyActivity(s,date,result){
+ const current=s.days[date]??={mode:'Training',tasks:[...s.templates.Training],done:[]};
+ const found=result.done.filter(t=>current.tasks.includes(t)&&!current.unchecked?.includes(t));
+ current.done=[...new Set([...current.done,...found])];
+ const reminders=s.reminders??[{id:'race',name:'Racing',where:'daily'},{id:'hunt',name:'Hunting',where:'south-africa'}];
+ const confirmed=reminders.filter(r=>result.matches(r.name)&&!current.skippedReminders?.includes(r.id)&&
+   (r.where==='daily'||r.where==='south-africa'&&r.name.toLowerCase()==='hunting'||r.where==='torn'&&r.name.toLowerCase()==='racing'));
+ current.checkedReminders=[...new Set([...(current.checkedReminders||[]),...confirmed.map(r=>r.id)])];
+ const w=weekKey(new Date(date+'T00:00:00Z')),anchor=s.exchangeAnchor;
+ const base=anchor?.week===w?anchor:{after:0,total:0};
+ const observed=result.exchanges.reduce((n,x)=>n+(x.time>base.after?x.count:0),base.total);
+ s.weeks[w]=Math.max(s.weeks[w]||0,observed);
+ const matched=[...new Set([...found,...confirmed.map(r=>r.name)])];
+ const note=[result.note,matched.length?'Matched '+matched.join(', ')+'.':'',result.exchanges.length?s.weeks[w]+' flower sets this week.':''].filter(Boolean).join(' ');
+ current.activityNote=note;
+ return {matched,note};
+}
 
 async function fetchStats(token) {
   token = String(token || '').trim();
@@ -331,12 +433,12 @@ function settingsView(){
  const opt=prefs();
  const toggle=(name,label)=>`<label class="task"><input type="checkbox" name="${name}" ${opt[name]?'checked':''}>${label}</label>`;
  return `<h3>Torn API</h3>
- <p>${savedToken()?'Key saved. Leave blank to keep it.':'No key saved. Manual tracking is available.'} Use a custom key with only the selections below. Stored in Tampermonkey on this profile, outside the export. Requests go only to api.torn.com.</p>
+ <p>${savedToken()?'Key saved. Leave blank to keep it.':'No key saved. Manual tracking is available.'} Activity logs require full access. For other features use a limited key with the selections below. Stored in Tampermonkey on this profile, outside the export. Requests go only to api.torn.com.</p>
  <form id="preferences"><input aria-label="API key" type="password" name="token" placeholder="${savedToken()?'Replace saved key':'16-character API key'}" autocomplete="off" maxlength="64" style="width:100%">
  ${toggle('auto','Auto-sync every 15 minutes while Torn is visible')}
  ${toggle('inventory','Flowers · user inventory')}
  ${toggle('stats','Battle stats · user battlestats')}
- ${toggle('training','Gym tasks · user log + torn logtypes')}
+ ${toggle('training','Activity logs · gym, races, hunts, drugs & Museum')}
  <p>Saving with auto-sync on starts a pull. Synced values replace today’s stats and current flower counts. Manual edits have a 15-minute hold.</p>
  <div class="line"><button class="primary">Save settings</button>${savedToken()?'<button type="button" id="forget">Forget key</button>':''}</div></form>
  <h3>Data log</h3>
@@ -429,7 +531,7 @@ async function syncAll(reason){
    try{results[name]=await fn()}
    catch(err){
     if(err.invalidKey){if(savedToken()===token)GM_setValue(secretKey,'');stop=true;notes.push('Invalid or disabled key removed')}
-    else {notes.push(name+' failed · '+err.message);if(err.limit)stop=true}
+    else {notes.push((name==='training'?'Activity logs':name)+' failed · '+err.message);if(err.limit)stop=true}
    }
   }
   try{
@@ -445,10 +547,8 @@ async function syncAll(reason){
     (fresh.stats??={})[date]=item.stats=results.stats;notes.push('Stats saved');
    }
    if(results.training){
-    const current=fresh.days[date]??={mode:'Training',tasks:[...tasks],done:[]};
-    const found=results.training.done.filter(t=>current.tasks.includes(t)&&!current.unchecked?.includes(t));
-    current.done=[...new Set([...current.done,...found])];
-    item.matched=found;notes.push(results.training.note);
+    const applied=applyActivity(fresh,date,results.training);
+    item.matched=applied.matched;notes.push(applied.note);
    }
    item.summary=notes.join(' · ')||'No updates';
    fresh.syncLog=[item,...(fresh.syncLog||[])].slice(0,100);
@@ -526,7 +626,7 @@ footer{max-height:5.5em;overflow:auto}
 </style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.4.1</small><button id="close" aria-label="Close">×</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.5.0</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
@@ -592,17 +692,19 @@ function today(p){
  tasks.map((t,i)=>`<label class="task"><input type="checkbox" data-i="${i}" ${done.includes(t)?'checked':''}><span>${esc(t)}</span></label>`).join('')+
  '<button id="customize">Edit routine</button>'}
  ${editing?'':remindersView()}
- <p>Resets at 00:00 TCT. Settings can sync gym tasks automatically. Other tasks and reminders are checked manually. Each new day starts with Training.</p>`;
+ <p>Resets at 00:00 TCT. Enable Activity logs in Settings to check supported tasks. Manual corrections last until reset.</p>
+ ${record.activityNote?'<p>'+esc(record.activityNote)+'</p>':''}<p> Each new day starts with Training.</p>`;
 }
 function museum(p){
  const n=state.weeks[week];
  return `<div class="line"><strong>${n} / ${state.goal} sets</strong><small>WEEK OF ${week}</small></div>${meter(n,state.goal)}
  <div class="line stats">${[['Ready',p.ready],['Still to collect',p.missing],['Surplus',p.surplus]].map(([label,v])=>`<div><strong>${state.updated?v:'—'}</strong>${label}</div>`).join('')}</div>
  <div class="call"><small>LONG TRIPS FIRST</small>${route(p)}</div>
+ <p>Activity logs count recognized flower exchanges. Sync inventory separately for current stock. Correct the weekly total if a trade is missing.</p>
  <details><summary>Weekly goal &amp; exchange total</summary>
  <form id="goal"><label class="line">Weekly goal ${num('goal',state.goal,1)}</label><label class="line">Already exchanged ${num('total',n)}</label>
  <p>Correct the weekly total here. This leaves inventory unchanged.</p><button>Save totals</button></form></details>
- ${!preview&&state.updated&&p.ready?`<form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>After exchanging in Torn, log here before syncing. This subtracts one of each flower per set.</p></form>`:''}
+ ${!preview&&state.updated&&p.ready?`<form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>Manual fallback only. Use once before syncing any unrecorded exchange. Subtracts one of each flower per set.</p></form>`:''}
  <details ${preview||busy||message?'open':''}><summary>Sync from Torn API</summary>
  <p>Optional. Use a key with user inventory access. Uses the saved key if available. Cached counts may lag behind purchases or exchanges.</p>
  <form id="sync" class="line">${savedToken()?'<small>Using saved key</small>':'<input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':'Preview'}</button></form></details>
@@ -656,7 +758,9 @@ root.addEventListener('change',e=>{
  if(x.matches('[data-reminder]')){
   const ids=new Set(record.checkedReminders||[]);
   if(x.checked)ids.add(x.dataset.reminder);else ids.delete(x.dataset.reminder);
-  record.checkedReminders=[...ids];save();return;
+  const skipped=new Set(record.skippedReminders||[]);
+  if(x.checked)skipped.delete(x.dataset.reminder);else skipped.add(x.dataset.reminder);
+  record.skippedReminders=[...skipped];record.checkedReminders=[...ids];save();return;
  }
  if(x.matches('select[aria-label="Daily routine"]')){
   record.mode=x.value;record.tasks=[...state.templates[x.value]];
@@ -717,8 +821,8 @@ root.addEventListener('submit',async e=>{
    const result=stats?await fetchStats(token):await syncTasks(token,day,record.tasks);
    if(before!==load().rev||date!==dayKey(new Date())||origin!==tab){message='Data changed. Try again.';return}
    if(stats){preview=result;message='Review the preview and save your snapshot.'}
-   else {record.done=[...new Set([...record.done,...result.done])];save(result.note)}
-  }catch(err){message='Could not sync. Check your key, permissions and connection.'}
+   else {save(applyActivity(state,day,result).note)}
+  }catch(err){message=stats?'Check your battle stats permission.':'Check your connection and full access to personal logs.'}
   finally{busy=false;render()}
   return;
  }
@@ -727,8 +831,14 @@ root.addEventListener('submit',async e=>{
   if(!tasks.length)return;
   record.tasks=state.templates[record.mode]=tasks;record.done=record.done.filter(t=>tasks.includes(t));break;
  }
- case 'goal':state.goal=v('goal');state.weeks[week]=v('total');break;
- case 'log':(state.hold??={}).inventory=Date.now();state.weeks[week]+=v('sets');state.counts=state.counts.map(n=>n-v('sets'));state.updated=Date.now();break;
+ case 'goal':
+  state.goal=v('goal');
+  if(v('total')!==state.weeks[week]){
+   state.weeks[week]=v('total');
+   state.exchangeAnchor={week,after:Math.floor(Date.now()/1000),total:v('total')};
+  }
+  break;
+ case 'log':(state.hold??={}).inventory=Date.now();state.weeks[week]+=v('sets');state.exchangeAnchor={week,after:Math.floor(Date.now()/1000),total:state.weeks[week]};state.counts=state.counts.map(n=>n-v('sets'));state.updated=Date.now();break;
  case 'stock':(state.hold??={}).inventory=Date.now();state.counts=flowers.map((_,i)=>v('f'+i));state.updated=Date.now();break;
  case 'sync':{
   if(busy)return;
