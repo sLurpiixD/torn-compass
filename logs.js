@@ -23,7 +23,9 @@ async function syncTasks(token, day, tasks) {
     if (result.status !== 200) throw new Error('Activity request failed. Check permissions or retry later.');
     let body;
     try { body = JSON.parse(result.responseText); } catch { throw invalid(); }
-    if (body?.error?.code === 5) throw new Error('API limit reached. Retry in a minute.');
+    if ([1,2,10,13,18].includes(body?.error?.code)) throw Object.assign(new Error('Invalid or disabled key.'),{invalidKey:true});
+  if (body?.error?.code===5) throw Object.assign(new Error('Torn API rate limit reached.'),{limit:true});
+  if (body?.error?.code === 5) throw new Error('API limit reached. Retry in a minute.');
     if (body?.error) throw new Error('Check your API key permissions for user log and torn logtypes.');
     if (!body) throw invalid();
     return body;
@@ -82,3 +84,4 @@ async function syncTasks(token, day, tasks) {
     note: (incomplete ? 'Partial logs. At least ' : '') + total + 'E trained today. Check other tasks manually.'
   };
 }
+
