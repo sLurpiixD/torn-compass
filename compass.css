@@ -30,3 +30,12 @@ progress::-webkit-progress-bar{background:#30404b;border-radius:6px}progress::-w
 @media(max-width:480px){#launch{font-size:0;gap:0;padding:7px}main{padding:10px}}
 
 a{color:var(--mint);text-decoration:underline}nav button{font-size:13px}footer{overflow-wrap:anywhere}#cash button{margin-top:12px}
+
+#launch,header{cursor:grab;touch-action:none;user-select:none}
+header:active,#launch:active{cursor:grabbing}
+#launch,section{right:auto;bottom:auto;left:12px;top:45vh}
+section{top:54px;max-height:92dvh}
+nav{padding:0 6px}nav button{font-size:12px}
+footer{max-height:5.5em;overflow:auto}
+@media(max-width:360px){nav button{font-size:11px}}
+
