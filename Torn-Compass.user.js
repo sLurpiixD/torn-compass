@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.5.0
+// @version      0.6.0
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
 // @author       sLurpiixD
-// @description  A daily checklist, weekly flower planner and progress history for Torn.
+// @description  Daily tasks, museum exchanges, cash activity and progress tracking for Torn.
 // @match        https://www.torn.com/*
 // @match        https://torn.com/*
 // @noframes
@@ -87,32 +87,41 @@ async function fetchFlowers(key) {
 }
 
 
-const incomeTypes=['Flower point sales','War pay','Other income'];
-const costs=['Xanax','Candy','Ecstasy','Energy cans','Refills','Other training','Flower purchases','Other expenses'];
-const categories=[...incomeTypes,...costs];
+const manualIncome=['Flower point sales','War pay','Other income'];
+const autoIncome=['Point sales','Faction payday','Item sales','Hunting income'];
+const incomeTypes=[...manualIncome,...autoIncome];
+const costs=['Xanax','Candy','Ecstasy','Energy cans','Refills','Other training','Flower purchases','Other expenses','Point purchases'];
+const categories=[...manualIncome,...costs.slice(0,8),...autoIncome,'Point purchases','Faction credits'];
+const positiveCash=t=>incomeTypes.includes(t)||t==='Faction credits';
 function totals(entries){
  const sum=types=>entries.reduce((n,x)=>n+(types.includes(x.type)?x.amount:0),0);
- const income=sum(incomeTypes), training=sum(costs.slice(0,6)), expenses=sum(costs);
- return {income,training,expenses,net:income-expenses};
+ const income=sum(incomeTypes),training=sum(costs.slice(0,6)),expenses=sum(costs);
+ return {income,training,expenses,net:income-expenses,credits:sum(['Faction credits'])};
 }
 function financeView(state,day,week){
- const entries=state.ledger||[];
- const list=entries.filter(x=>x.date>=week&&x.date<=day);
- const {income,training,expenses,net}=totals(list);
- const money=n=>(n<0?'−':'')+'$'+Math.abs(n).toLocaleString('en-US');
- return `<small>WEEK OF ${week} · TCT</small>
+ const entries=state.ledger||[],list=entries.filter(x=>x.date>=week&&x.date<=day);
+ const {income,training,expenses,net,credits}=totals(list);
+ const money=n=>(n<0?'-':'')+'$'+Math.abs(n).toLocaleString('en-US');
+ const pending=state.cashReview||[],settings=prefs(),status=state.cashStatus;
+ return `<small>WEEK OF ${week} &middot; TCT</small>
  <div class="call"><small>NET CASH FLOW</small><strong>${money(net)}</strong>
  <div class="line">Income <b>${money(income)}</b></div>
  <div class="line">Training costs <b>${money(training)}</b></div>
- <div class="line">Other costs <b>${money(expenses-training)}</b></div></div>
- <p>${!list.length?'Add transactions to see whether income covers training.':net>=0?'Recorded income covers all logged costs this week.':'Short by '+money(-net)+' across all recorded costs this week.'}</p>
+ <div class="line">Other costs <b>${money(expenses-training)}</b></div>
+ <div class="line">Faction balance credits (separate) <b>${money(credits)}</b></div></div>
+ <p>${settings.auto&&settings.cash&&savedToken()?'Auto-sync on (every 15 min while Torn is visible).':'Enable Cash logs and auto-sync in Settings.'}</p>
+ ${status?`<p>Last cash sync: ${esc(new Date(status.at).toLocaleString())}<br>${esc(status.note)}</p>`:''}
+ <form id="pullCash" class="line">${savedToken()?'<small>Using saved key</small>':'<input type="password" required autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading...':'Sync cash now'}</button></form>
+ <p>Imports supported transactions from this TCT week, not a complete account balance. Point sales are cash, Museum exchanges are not. Free supplies and transfers are not counted.</p>
+ ${pending.length?`<h3>Review possible duplicates (${pending.length})</h3><p>A manual record may overlap. Add the imported entry only if it is additional; otherwise Skip.</p>${pending.map((x,i)=>`<div class="line"><span><small>${esc(x.date)}</small><br>${esc(x.type)} ${money(positiveCash(x.type)?x.amount:-x.amount)}</span><button data-acceptcash="${i}">Add</button><button data-ignorecash="${i}">Skip</button></div>`).join('')}`:''}
+ <details><summary>Record a manual transaction</summary>
  <form id="cash"><label class="line">Date <input type="date" required name="date" value="${day}" max="${day}" min="2004-01-01"></label>
- <label class="line">Category <select name="category">${categories.map((t,i)=>`<option value="${i}">${i<3?'+':'−'} ${t}</option>`).join('')}</select></label>
+ <label class="line">Category <select name="category">${categories.map((t,i)=>`<option value="${i}">${positiveCash(t)?'+':'-'} ${t}</option>`).join('')}</select></label>
  <label class="line">Total in Torn dollars ${num('amount','',1,999999999999).replace('<input ','<input style="width:155px" ')}</label>
  <button class="primary">Record transaction</button></form>
- <p>Log actual cash paid or received. Free faction supplies cost nothing. Exchanging sets alone earns points, so record cash only after selling them.</p>
- <h3>Transactions</h3>
- ${entries.map((x,i)=>`<div class="line"><span><small>${esc(x.date)}</small><br>${esc(x.type)}</span><b>${money(incomeTypes.includes(x.type)?x.amount:-x.amount)}</b><button data-remove="${i}" aria-label="Remove transaction">×</button></div>`).reverse().join('')||'<p>No transactions yet.</p>'}`;
+ <p>Use manual entries only for transactions missing from the API.</p></details>
+ <h3>Transaction history</h3>
+ ${entries.map((x,i)=>({x,i})).sort((a,b)=>b.x.date.localeCompare(a.x.date)||b.i-a.i).map(({x,i})=>`<div class="line"><span><small>${esc(x.date)} &middot; ${x.logId?'API':'Manual'}</small><br>${esc(x.type)}</span><b>${money(positiveCash(x.type)?x.amount:-x.amount)}</b><button data-remove="${i}" aria-label="Remove transaction">x</button></div>`).join('')||'<p>No transactions yet.</p>'}`;
 }
 function syncView(stats){
  return `<details><summary>${stats?'Import battle stats':'Check activity logs'}</summary>
@@ -158,10 +167,12 @@ function flowerExchange(row) {
   const clean = s => typeof s === 'string' ? s.trim().toLowerCase().replace(/[ _-]+/g, ' ') : '';
   const event = clean(title);
   const flower = /^(?:exotic )?flowers?(?: sets?)?$/;
+  const confirmedId=row.details?.id===7000;
   const generic = /^museum (?:exchange|exchanged)(?: (?:items?|sets?))?$/;
   const specific = /^museum (?:(?:exchange|exchanged) (?:exotic )?flowers?(?: sets?)?|(?:exotic )?flowers?(?: sets?)? exchange)$/;
-  if (!generic.test(event) && !specific.test(event)) return 0;
+  if (!confirmedId && !generic.test(event) && !specific.test(event)) return 0;
   const labels = [data.set, data.set_name].filter(v => v !== undefined);
+  if (/\b(?:fail\w*|cancel\w*)\b/i.test(title)) return 0;
   if ((!labels.length && !specific.test(event)) || labels.some(v => !flower.test(clean(v)))) return 0;
   const integer = n => Number.isSafeInteger(n) ? n :
     typeof n === 'string' && /^\d{1,5}$/.test(n) ? Number(n) : NaN;
@@ -174,16 +185,11 @@ function flowerExchange(row) {
   return count;
 }
 
-// Resolve event IDs from Torn instead of downloading unrelated personal logs.
-async function syncTasks(token, day, tasks) {
-  const labels = ['Train stacked energy · 400E', 'Refill and train · 150E', 'Train later · 100E'];
-  if (day !== new Date().toISOString().slice(0, 10)) throw new Error('Day changed. Refresh and retry.');
-  const start = Date.parse(day + 'T00:00:00Z') / 1000;
-  const end = Math.floor(Date.now() / 1000);
+function makeLogRequest(token){
   token = String(token || '').trim();
   if (!/^[a-zA-Z0-9]{16}$/.test(token)) throw new Error('Enter a 16-character Torn API key.');
   const invalid = () => new Error('Incomplete Torn activity data. Check tasks manually.');
-  async function get(path) {
+  return async function get(path) {
     const result = await new Promise((resolve, reject) => {
       const fail = () => reject(new Error('Cannot reach Torn. Check your connection and userscript permissions.'));
       try {
@@ -205,13 +211,23 @@ async function syncTasks(token, day, tasks) {
     if (!body) throw invalid();
     return body;
   }
+}
+
+// Resolve event IDs from Torn instead of downloading unrelated personal logs.
+async function syncTasks(token, day, tasks) {
+  const labels = ['Train stacked energy · 400E', 'Refill and train · 150E', 'Train later · 100E'];
+  if (day !== new Date().toISOString().slice(0, 10)) throw new Error('Day changed. Refresh and retry.');
+  const start = Date.parse(day + 'T00:00:00Z') / 1000;
+  const end = Math.floor(Date.now() / 1000);
+  const get=makeLogRequest(token);
+  const invalid = () => new Error('Incomplete Torn activity data. Check tasks manually.');
   const gym = /^gym train\b/i;
   const refill = /^(?=.*\benergy\b)(?=.*\brefill\b)(?!.*\b(?:fail\w*|nerve|casino|token|coupon)\b)/i;
   const {logtypes} = await get('torn/logtypes');
   if (!Array.isArray(logtypes)) throw invalid();
   const catalog=logtypes.filter(x=>Number.isSafeInteger(x?.id)&&typeof x.title==='string');
   const ids=catalog.filter(x=>gym.test(x.title)||refill.test(x.title)||activityCandidate(x)).map(x=>x.id);
-  const museums=catalog.filter(x=>/\bmuseum\b/i.test(x.title)).map(x=>x.id);
+  const museums=catalog.filter(x=>x.id===7000||/\bmuseum\b/i.test(x.title)).map(x=>x.id);
   if(!ids.length&&!museums.length)throw invalid();
   const seen=new Set(),events=[],actions=[],exchanges=[];
   let incomplete=false,museumUnknown=false;
@@ -230,7 +246,7 @@ async function syncTasks(token, day, tasks) {
         const time=row.timestamp;
         if(isMuseum){
           const count=flowerExchange(row);
-          if(count)exchanges.push({time,count});
+          if(count)exchanges.push({id:String(row.id),time,count});
           else museumUnknown=true;
           continue;
         }
@@ -303,12 +319,130 @@ function applyActivity(s,date,result){
  current.checkedReminders=[...new Set([...(current.checkedReminders||[]),...confirmed.map(r=>r.id)])];
  const w=weekKey(new Date(date+'T00:00:00Z')),anchor=s.exchangeAnchor;
  const base=anchor?.week===w?anchor:{after:0,total:0};
- const observed=result.exchanges.reduce((n,x)=>n+(x.time>base.after?x.count:0),base.total);
+ const prior=s.museumLog?.week===w?s.museumLog.events:[];
+ const events=new Map(prior.map(x=>[x.id,x]));
+ for(const x of result.exchanges)events.set(x.id,x);
+ s.museumLog={week:w,at:Date.now(),events:[...events.values()]};
+ const observed=s.museumLog.events.reduce((n,x)=>n+(x.time>base.after?x.count:0),base.total);
  s.weeks[w]=Math.max(s.weeks[w]||0,observed);
  const matched=[...new Set([...found,...confirmed.map(r=>r.name)])];
  const note=[result.note,matched.length?'Matched '+matched.join(', ')+'.':'',result.exchanges.length?s.weeks[w]+' flower sets this week.':''].filter(Boolean).join(' ');
  current.activityNote=note;
  return {matched,note};
+}
+
+// Personal cash movements from supported Torn log types. Store the log ID
+// and derived transaction only; never persist the raw payload.
+const cashBuyIds=new Set([1112,1225,4200,4201]);
+const cashSellIds=new Set([1113,1226,4210,4211]);
+const cashLogIds=new Set([...cashBuyIds,...cashSellIds,5010,5011,6811,6795]);
+function cashInt(value){
+ if(typeof value==='string'&&/^\d+$/.test(value))value=Number(value);
+ return Number.isSafeInteger(value)&&value>0?value:0;
+}
+function cashCandidate(type){
+ return cashLogIds.has(type?.id)||/^hunt(?:ing)?\b/i.test(type?.title||'');
+}
+function purchaseCategory(id,items){
+ const item=items.get(id);
+ const kind=String(item?.type||'').toLowerCase().replace(/[^a-z]/g,'');
+ const name=String(item?.name||'').toLowerCase();
+ if([385,282,276,277,267,271,272,264,263,617,260].includes(id)||kind==='flower'||kind==='flowers')return 'Flower purchases';
+ if(name==='xanax'||id===206)return 'Xanax';
+ if(name==='ecstasy'||id===197)return 'Ecstasy';
+ if(kind==='candy')return 'Candy';
+ if(kind==='energydrink'||kind==='energydrinks')return 'Energy cans';
+ return 'Other expenses';
+}
+function cashEntry(row,items=new Map()){
+ const id=row?.details?.id,d=row?.data,title=row?.details?.title||'';
+ if(!row?.id||!Number.isSafeInteger(row.timestamp)||row.timestamp<0||row.timestamp>8640000000000||!d||d.success===false||d.success===0||
+   /\b(?:fail\w*|cancel\w*|refund\w*|listing added)\b/i.test(title))return null;
+ let type='',amount=0;
+ const total=()=>cashInt(d.cost_total)||cashInt(d.total_cost);
+ if(id===5011||id===5010){
+  const qty=cashInt(d.quantity),unit=cashInt(d.cost_each);
+  amount=total()||cashInt(qty*unit);
+  if(!qty)return null;
+  type=id===5011?'Point sales':'Point purchases';
+ }else if(cashBuyIds.has(id)){
+  amount=total();
+  const ids=Array.isArray(d.items)?d.items.map(x=>cashInt(x?.id??x?.item??x)):
+    [cashInt(d.item??d.item_id)];
+  const groups=new Set(ids.map(n=>purchaseCategory(n,items)));
+  type=groups.size===1?[...groups][0]:'Other expenses';
+ }else if(cashSellIds.has(id)){
+  // The current item-market sale total is already net of market fees.
+  type='Item sales';amount=total()||([4210,4211].includes(id)?cashInt(d.total_value):0);
+ }else if(id===6811){
+  type='Faction payday';amount=cashInt(d.money_given);
+ }else if(id===6795){
+  type='Faction credits';amount=cashInt(d.balance_change);
+ }else if(activityType(row)==='hunt'){
+  type='Hunting income';amount=cashInt(d.money_gained??d.income);
+ }
+ if(!type||!amount)return null;
+ return {logId:String(row.id),date:new Date(row.timestamp*1000).toISOString().slice(0,10),type,amount};
+}
+let cashItemCache=null;
+async function syncCash(token,day){
+ const get=makeLogRequest(token);
+ const from=Date.parse(weekKey(new Date(day+'T00:00:00Z'))+'T00:00:00Z')/1000;
+ const end=Math.floor(Date.now()/1000);
+ const {logtypes}=await get('torn/logtypes');
+ if(!Array.isArray(logtypes))throw new Error('Missing log catalog.');
+ const ids=[...new Set(logtypes.filter(x=>Number.isSafeInteger(x?.id)&&cashCandidate(x)).map(x=>x.id))];
+ if(!ids.length)return {entries:[],note:'No supported cash log types available.'};
+ const rows=[],seen=new Set();
+ let cursor='',partial=false;
+ for(let page=0;page<5;page++){
+  const data=await get('user/log?log='+ids.join(',')+'&limit=100&from='+from+
+    (cursor?'&nanostamp='+encodeURIComponent(cursor):'&to='+end));
+  const list=data.log??data.logs;
+  if(!Array.isArray(list))throw new Error('Incomplete cash log response.');
+  for(const row of list){
+   if(!row?.id||!Number.isSafeInteger(row.timestamp)||!row.details?.id)throw new Error('Incomplete cash log entry.');
+   if(seen.has(String(row.id))||row.timestamp<from||row.timestamp>end)continue;
+   seen.add(String(row.id));rows.push(row);
+  }
+  const next=data._metadata?.nanostamp;
+  if(!list.length||(!data._metadata?.links?.prev&&list.length<100))break;
+  if(!next||next===cursor||page===4){partial=true;break}
+  cursor=next;
+ }
+ let items=new Map(),categoryWarning=false;
+ if(rows.some(r=>cashBuyIds.has(r.details.id))){
+  if(cashItemCache?.day===day)items=cashItemCache.items;
+  else try{
+   const data=await get('torn/items');
+   if(!Array.isArray(data.items))throw new Error('Item catalog unavailable.');
+   items=new Map(data.items.filter(x=>Number.isSafeInteger(x?.id)).map(x=>[x.id,{name:x.name,type:x.type}]));
+   cashItemCache={day,items};
+  }catch(err){
+   if(err.invalidKey||err.limit)throw err;
+   categoryWarning=true;
+  }
+ }
+ const entries=rows.map(r=>cashEntry(r,items)).filter(Boolean);
+ const missing=rows.filter(r=>cashLogIds.has(r.details.id)&&!cashEntry(r,items)).length;
+ return {entries,note:[partial?'Partial cash logs.':'Cash logs checked.',missing?missing+' unsupported amounts skipped.':'',categoryWarning?'Some purchases are uncategorized.':''].filter(Boolean).join(' ')};
+}
+const cashFamily=type=>type==='Flower point sales'?'Point sales':type==='War pay'?'Faction payday':type;
+function applyCash(s,day,result){
+ const ledger=s.ledger??=[],pending=s.cashReview??=[],ignored=new Set(s.cashIgnored||[]);
+ const seen=new Set([...ledger,...pending].map(x=>x.logId).filter(Boolean));
+ let added=0,linked=0,review=0;
+ for(const entry of result.entries){
+  if(seen.has(entry.logId)||ignored.has(entry.logId))continue;
+  seen.add(entry.logId);
+  const same=ledger.filter(x=>!x.logId&&x.date===entry.date&&cashFamily(x.type)===cashFamily(entry.type));
+  const exact=same.find(x=>x.amount===entry.amount);
+  if(exact){exact.logId=entry.logId;linked++}
+  else if(same.length){pending.push(entry);review++}
+  else{ledger.push(entry);added++}
+ }
+ s.cashStatus={day,at:Date.now(),note:[result.note,added+' added',linked+' matched manual',review+' to review'].join(' · ')};
+ return s.cashStatus.note;
 }
 
 async function fetchStats(token) {
@@ -425,7 +559,7 @@ function linksView() {
 
 // Preferences, credentials and movable controls stay outside exported activity.
 const optionsKey='tc.options', secretKey='tc.token', layoutKey='tc.position';
-const prefs=()=>GM_getValue(optionsKey,{auto:true,inventory:true,stats:true,training:true});
+const prefs=()=>({auto:true,inventory:true,stats:true,training:true,cash:true,...GM_getValue(optionsKey,{})});
 const savedToken=()=>GM_getValue(secretKey,'');
 const intervalMs=15*60*1000;
 let dirty=false;
@@ -439,6 +573,7 @@ function settingsView(){
  ${toggle('inventory','Flowers · user inventory')}
  ${toggle('stats','Battle stats · user battlestats')}
  ${toggle('training','Activity logs · gym, races, hunts, drugs & Museum')}
+ ${toggle('cash','Cash logs · sales, purchases and faction income')}
  <p>Saving with auto-sync on starts a pull. Synced values replace today’s stats and current flower counts. Manual edits have a 15-minute hold.</p>
  <div class="line"><button class="primary">Save settings</button>${savedToken()?'<button type="button" id="forget">Forget key</button>':''}</div></form>
  <h3>Data log</h3>
@@ -449,8 +584,8 @@ function settingsView(){
  <button id="resetPosition">Reset positions</button>`;
 }
 function exportActivity(){
- const {split,reminders,stats,ledger,days,weeks,goal,target,counts,updated,syncLog}=load();
- const blob=new Blob([JSON.stringify({exported:new Date(),flowers,counts,updated,split,reminders,stats,ledger,days,weeks,goal,target,syncLog},null,2)],{type:'application/json'});
+ const {split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,counts,updated,syncLog}=load();
+ const blob=new Blob([JSON.stringify({exported:new Date(),flowers,counts,updated,split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,syncLog},null,2)],{type:'application/json'});
  const a=document.createElement('a');
  a.download='Torn-Compass-'+dayKey()+'.json';a.href=URL.createObjectURL(blob);
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
@@ -506,7 +641,7 @@ function saveOptions(form){
  const get=name=>form.elements.namedItem(name);
  const token=get('token').value.trim();
  if(token&&!/^[a-zA-Z0-9]{16}$/.test(token)){$('footer').textContent='Enter a valid 16-character key.';return}
- const opt=Object.fromEntries(['auto','inventory','stats','training'].map(k=>[k,get(k).checked]));
+ const opt=Object.fromEntries(['auto','inventory','stats','training','cash'].map(k=>[k,get(k).checked]));
  if(token)GM_setValue(secretKey,token);
  GM_setValue(optionsKey,opt);
  message='Settings saved.';render();
@@ -516,7 +651,7 @@ async function syncAll(reason){
  const token=savedToken(),opt=prefs(),automatic=reason==='auto';
  if(!token||busy||dirty||editing||preview)return;
  if(automatic&&(!opt.auto||document.visibilityState!=='visible'||Date.now()-GM_getValue('tc.at',0)<intervalMs))return;
- if(!opt.inventory&&!opt.stats&&!opt.training){$('footer').textContent='Enable a data source in Settings.';return}
+ if(!opt.inventory&&!opt.stats&&!opt.training&&!opt.cash){$('footer').textContent='Enable a data source in Settings.';return}
  const run=async()=>{
   if(busy||dirty||token!==savedToken()||automatic&&Date.now()-GM_getValue('tc.at',0)<intervalMs)return;
   const start=Date.now(),date=dayKey(),orig=load(),tasks=orig.days[date]?.tasks||orig.templates.Training;
@@ -538,6 +673,7 @@ async function syncAll(reason){
    await pull('inventory',()=>fetchFlowers(token));
    await pull('stats',()=>fetchStats(token));
    await pull('training',()=>syncTasks(token,date,tasks));
+   await pull('cash',()=>syncCash(token,date));
    if(dayKey()!==date||(!stop&&token!==savedToken())||JSON.stringify(opt)!==JSON.stringify(prefs()))return;
    const fresh=load();
    if(results.inventory&&fresh.updated===orig.updated){
@@ -550,6 +686,7 @@ async function syncAll(reason){
     const applied=applyActivity(fresh,date,results.training);
     item.matched=applied.matched;notes.push(applied.note);
    }
+   if(results.cash)notes.push(applyCash(fresh,date,results.cash));
    item.summary=notes.join(' · ')||'No updates';
    fresh.syncLog=[item,...(fresh.syncLog||[])].slice(0,100);
    fresh.rev=crypto.randomUUID();
@@ -626,7 +763,7 @@ footer{max-height:5.5em;overflow:auto}
 </style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.5.0</small><button id="close" aria-label="Close">×</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.6.0</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
@@ -700,11 +837,13 @@ function museum(p){
  return `<div class="line"><strong>${n} / ${state.goal} sets</strong><small>WEEK OF ${week}</small></div>${meter(n,state.goal)}
  <div class="line stats">${[['Ready',p.ready],['Still to collect',p.missing],['Surplus',p.surplus]].map(([label,v])=>`<div><strong>${state.updated?v:'—'}</strong>${label}</div>`).join('')}</div>
  <div class="call"><small>LONG TRIPS FIRST</small>${route(p)}</div>
- <p>Activity logs count recognized flower exchanges. Sync inventory separately for current stock. Correct the weekly total if a trade is missing.</p>
+ <p>${prefs().auto&&prefs().training&&savedToken()?'Flower exchanges sync automatically every 15 minutes while Torn is visible.':'Enable auto-sync and Activity logs in Settings for automatic exchanges.'} No manual log needed for recognized exchanges.</p>
+ ${state.museumLog?.week===week?`<p>Last exchange check: ${esc(new Date(state.museumLog.at).toLocaleString())}<br>${state.museumLog.events.length} recognized flower exchange events this week.</p>`:''}
+ <form id="pullTasks" class="line">${savedToken()?'<small>Using saved key</small>':'<input type="password" required autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading...':'Sync exchange logs'}</button></form>
  <details><summary>Weekly goal &amp; exchange total</summary>
  <form id="goal"><label class="line">Weekly goal ${num('goal',state.goal,1)}</label><label class="line">Already exchanged ${num('total',n)}</label>
  <p>Correct the weekly total here. This leaves inventory unchanged.</p><button>Save totals</button></form></details>
- ${!preview&&state.updated&&p.ready?`<form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>Manual fallback only. Use once before syncing any unrecorded exchange. Subtracts one of each flower per set.</p></form>`:''}
+ ${!preview&&state.updated&&p.ready?`<details><summary>Manually log a missing exchange</summary><form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>Manual fallback only. Use once before syncing any unrecorded exchange. Subtracts one of each flower per set.</p></form></details>`:''}
  <details ${preview||busy||message?'open':''}><summary>Sync from Torn API</summary>
  <p>Optional. Use a key with user inventory access. Uses the saved key if available. Cached counts may lag behind purchases or exchanges.</p>
  <form id="sync" class="line">${savedToken()?'<small>Using saved key</small>':'<input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':'Preview'}</button></form></details>
@@ -737,8 +876,19 @@ root.addEventListener('click',e=>{
   if(b.textContent!=='Confirm'){b.textContent='Confirm';return}
   state.reminders=reminders().filter(r=>r.id!==b.dataset.drop);save();return;
  }
+ if(b.dataset.acceptcash!==undefined||b.dataset.ignorecash!==undefined){
+  if(!alive())return;
+  const i=Number(b.dataset.acceptcash??b.dataset.ignorecash),x=state.cashReview?.[i];
+  if(!x)return;
+  state.cashReview.splice(i,1);
+  if(b.dataset.acceptcash!==undefined)(state.ledger??=[]).push(x);
+  else state.cashIgnored=[...new Set([...(state.cashIgnored||[]),x.logId])];
+  save(b.dataset.acceptcash!==undefined?'Cash entry added.':'Duplicate skipped.');return;
+ }
  if(b.dataset.remove!==undefined && alive()){
   if(b.textContent!=='Remove?'){b.textContent='Remove?';return}
+  const x=state.ledger[Number(b.dataset.remove)];if(!x)return;
+  if(x.logId)state.cashIgnored=[...new Set([...(state.cashIgnored||[]),x.logId])];
   state.ledger.splice(Number(b.dataset.remove),1);save();return;
  }
  if(b.id==='resetPosition'){GM_setValue(layoutKey,{});positions();return}
@@ -796,7 +946,7 @@ root.addEventListener('submit',async e=>{
  case 'preferences':saveOptions(f);return;
  case 'cash':{
   const date=f.elements.namedItem('date').value,type=categories[v('category')],amount=v('amount');
-  if(!type||date>day||!Number.isSafeInteger(amount)||amount<1)return;
+  if(!type||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date>day||!Number.isSafeInteger(amount)||amount<1)return;
   (state.ledger??=[]).push({date,type,amount});break;
  }
  case 'milestone':{
@@ -812,15 +962,17 @@ root.addEventListener('submit',async e=>{
   if(!values.some(n=>n>0)){message='Enter at least one nonzero stat.';$('footer').textContent=message;return}
   (state.hold??={}).stats=Date.now();(state.stats??={})[day]=values;break;
  }
+ case 'pullCash':
  case 'pullStats':
  case 'pullTasks':{
   if(busy)return;
-  const token=f.querySelector('input')?.value.trim()||savedToken(),before=state.rev,origin=tab,date=day,stats=f.id==='pullStats';
+  const token=f.querySelector('input')?.value.trim()||savedToken(),before=state.rev,origin=tab,date=day,stats=f.id==='pullStats',cash=f.id==='pullCash';
   busy=true;preview=null;message='';render();
   try{
-   const result=stats?await fetchStats(token):await syncTasks(token,day,record.tasks);
+   const result=cash?await syncCash(token,date):stats?await fetchStats(token):await syncTasks(token,date,record.tasks);
    if(before!==load().rev||date!==dayKey(new Date())||origin!==tab){message='Data changed. Try again.';return}
    if(stats){preview=result;message='Review the preview and save your snapshot.'}
+   else if(cash){save(applyCash(state,date,result))}
    else {save(applyActivity(state,day,result).note)}
   }catch(err){message=stats?'Check your battle stats permission.':'Check your connection and full access to personal logs.'}
   finally{busy=false;render()}
