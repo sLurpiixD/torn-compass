@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.3.0
+// @version      0.4.0
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
@@ -42,7 +42,6 @@ function plan(counts, goal, exchanged) {
     surplus: Math.max(0, ready - remaining)
   };
 }
-
 
 // Counts follow the Museum rows from UAE through Mexico.
 async function fetchFlowers(key) {
@@ -237,7 +236,7 @@ async function fetchStats(token) {
 }
 
 function statsView(state, day, preview = null) {
-  const names = ['Strength','Defense','Speed','Dexterity'], split = [29,37,27,7];
+  const names = ['Strength','Defense','Speed','Dexterity'], split = state.split || [29,37,27,7];
   const fmt = n => n.toLocaleString('en-US',{maximumFractionDigits:1});
   const sum = a => a.reduce((t,n) => t+n,0);
   const target = state.target || 10000000;
@@ -264,6 +263,11 @@ function statsView(state, day, preview = null) {
     <p>${pace}</p>
     ${values ? '<small>CURRENT SHARE / TARGET SHARE</small>' + names.map((name,i) =>
       `<div class="line"><span>${name} &middot; ${fmt(values[i])}</span><b>${total ? (values[i]/total*100).toFixed(1)+'%' : '-'} / ${split[i]}%</b></div>`).join('') : ''}
+    <details><summary>Edit target shares</summary>
+      <form id="split"><p>Choose your build. Percentages must total 100%. This changes only Compass.</p>
+      ${names.map((name,i)=>`<label class="line">${name} (%) <input type="number" required min="0" max="100" step="0.01" name="share${i}" value="${split[i]}"></label>`).join('')}
+      <p role="status" id="splitNote"></p><button class="primary">Save target shares</button></form>
+    </details>
     <details ${!values || preview ? 'open' : ''}><summary>${preview ? 'Review stats' : 'Enter stats &amp; goal'}</summary>
       <form id="stats">
       ${names.map((name,i) => `<label class="line">${name} ${field('s'+i,preview?.[i] ?? saved[day]?.[i] ?? '',0)}</label>`).join('')}
@@ -285,7 +289,6 @@ function linksView() {
  <div class="line"><a href="https://www.torn.com/page.php?sid=stocks">VaultPilot</a><span>${vault?'Vault loaded':'Review stocks'}</span></div>
  </div>`;
 }
-
 
 // Preferences, credentials and movable controls stay outside exported activity.
 const optionsKey='tc.options', secretKey='tc.token', layoutKey='tc.position';
@@ -313,8 +316,8 @@ function settingsView(){
  <button id="resetPosition">Reset positions</button>`;
 }
 function exportActivity(){
- const {stats,ledger,days,weeks,goal,target,counts,updated,syncLog}=load();
- const blob=new Blob([JSON.stringify({exported:new Date(),flowers,counts,updated,stats,ledger,days,weeks,goal,target,syncLog},null,2)],{type:'application/json'});
+ const {split,reminders,stats,ledger,days,weeks,goal,target,counts,updated,syncLog}=load();
+ const blob=new Blob([JSON.stringify({exported:new Date(),flowers,counts,updated,split,reminders,stats,ledger,days,weeks,goal,target,syncLog},null,2)],{type:'application/json'});
  const a=document.createElement('a');
  a.download='Torn-Compass-'+dayKey()+'.json';a.href=URL.createObjectURL(blob);
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
@@ -492,7 +495,7 @@ footer{max-height:5.5em;overflow:auto}
 </style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.3</small><button id="close" aria-label="Close">×</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.4</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
@@ -525,6 +528,30 @@ function route(p){
  p.remaining?`Ready to exchange ${p.remaining} sets this week`:
  `Goal met · Stock up on ${flowers[state.counts.indexOf(p.ready)][1]}`;
 }
+const places=[['daily','Every day'],['torn','Torn City'],['south-africa','South Africa'],['uae','UAE'],['china','China'],['japan','Japan'],['uk','UK'],['argentina','Argentina'],['switzerland','Switzerland'],['hawaii','Hawaii'],['canada','Canada'],['cayman-islands','Cayman Islands'],['mexico','Mexico']];
+function locationCode(){
+ const data=document.body.dataset||{};
+ if(data.traveling==='true'||data.travelling==='true')return '';
+ const country=(data.country||'').trim().toLowerCase().replace(/ +/g,'-');
+ if(data.abroad==='false')return 'torn';
+ return ({'united-kingdom':'uk','united-arab-emirates':'uae','cayman':'cayman-islands'})[country]||country;
+}
+function reminders(){
+ return state.reminders??=[{id:'race',name:'Racing',where:'daily'},{id:'hunt',name:'Hunting',where:'south-africa'}];
+}
+function remindersView(){
+ const here=locationCode(),checked=record.checkedReminders||[];
+ const list=reminders(),active=list.filter(r=>(r.where==='daily'||r.where===here)&&!record.tasks.some(t=>t.toLowerCase()===r.name.toLowerCase()));
+ const label=k=>places.find(([v])=>v===k)?.[1]||'';
+ return `<div class="line"><b>Reminders</b><small>${active.filter(r=>checked.includes(r.id)).length} / ${active.length} here</small></div>
+ ${active.map(r=>`<label class="task"><input type="checkbox" data-reminder="${esc(r.id)}" ${checked.includes(r.id)?'checked':''}><span>${esc(r.name)} &middot; ${label(r.where)}</span></label>`).join('')}
+ <details><summary>Add or manage reminders</summary>
+ <p>Shared by all routines. Check once per TCT day. Country reminders appear after landing.</p>
+ <form id="reminder"><input name="name" aria-label="Reminder name" placeholder="Task name" style="width:100%" maxlength="80" required>
+ <div class="line"><select name="where" aria-label="Show reminder">${places.map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select><button class="primary">Add</button></div></form>
+ <p id="taskNote" role="status"></p>
+ ${list.map(r=>`<div class="line"><span style="overflow-wrap:anywhere">${esc(r.name)} &middot; ${label(r.where)}</span><button data-drop="${esc(r.id)}">Remove</button></div>`).join('')}</details>`;
+}
 function today(p){
  const {mode,tasks,done}=record;
  return `<div class="line"><select aria-label="Daily routine">${Object.keys(routines).map(m=>`<option ${m===mode?'selected':''}>${m}</option>`).join('')}</select>
@@ -533,6 +560,7 @@ function today(p){
  ${editing?`<form id="edit"><p>One task per line. Saves this routine for today and future use.</p><textarea required maxlength="2000" rows="9">${esc(tasks.join('\n'))}</textarea><div class="line"><button class="primary">Save routine</button><button type="button" id="cancel">Cancel</button></div></form>`:
  tasks.map((t,i)=>`<label class="task"><input type="checkbox" data-i="${i}" ${done.includes(t)?'checked':''}><span>${esc(t)}</span></label>`).join('')+
  '<button id="customize">Edit routine</button>'}
+ ${editing?'':remindersView()}
  <p>Use Settings to sync gym tasks. Check other tasks manually. Each new day starts with Training.</p>`;
 }
 function museum(p){
@@ -571,6 +599,11 @@ function show(open){
 }
 root.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.drop!==undefined){
+  if(!alive())return;
+  if(b.textContent!=='Confirm'){b.textContent='Confirm';return}
+  state.reminders=reminders().filter(r=>r.id!==b.dataset.drop);save();return;
+ }
  if(b.dataset.remove!==undefined && alive()){
   if(b.textContent!=='Remove?'){b.textContent='Remove?';return}
   state.ledger.splice(Number(b.dataset.remove),1);save();return;
@@ -589,6 +622,11 @@ root.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')show
 root.addEventListener('change',e=>{
  const x=e.target;
  if(!alive())return;
+ if(x.matches('[data-reminder]')){
+  const ids=new Set(record.checkedReminders||[]);
+  if(x.checked)ids.add(x.dataset.reminder);else ids.delete(x.dataset.reminder);
+  record.checkedReminders=[...ids];save();return;
+ }
  if(x.matches('select[aria-label="Daily routine"]')){
   record.mode=x.value;record.tasks=[...state.templates[x.value]];
   record.done=record.done.filter(t=>record.tasks.includes(t));save();
@@ -605,6 +643,21 @@ root.addEventListener('submit',async e=>{
  e.preventDefault();if(e.target.id!=='preferences'&&!alive())return;
  const f=e.target,v=k=>Number(f.elements.namedItem(k).value);
  switch(f.id){
+ case 'split':{
+  const shares=[0,1,2,3].map(i=>v('share'+i));
+  if(shares.some(n=>!Number.isFinite(n)||n<0||n>100)||Math.abs(shares.reduce((a,b)=>a+b,0)-100)>1e-7){
+   $('#splitNote').textContent='Target shares must add up to 100%.';return;
+  }
+  state.split=shares;save('Target shares saved.');return;
+ }
+ case 'reminder':{
+  const name=f.elements.namedItem('name').value.trim(),where=f.elements.namedItem('where').value;
+  if(!name||!places.some(([k])=>k===where)){$('#taskNote').textContent='Enter a name and choose when to show it.';return}
+  if(reminders().some(r=>r.name.toLowerCase()===name.toLowerCase()&&(r.where===where||r.where==='daily'||where==='daily'))){
+   $('#taskNote').textContent='This reminder already exists for that location.';return;
+  }
+  reminders().push({id:crypto.randomUUID(),name,where});save('Reminder added.');return;
+ }
  case 'preferences':saveOptions(f);return;
  case 'cash':{
   const date=f.elements.namedItem('date').value,type=categories[v('category')],amount=v('amount');
@@ -654,6 +707,10 @@ root.addEventListener('submit',async e=>{
  }
  save();
 });
+if(typeof MutationObserver!=='undefined'){
+ new MutationObserver(()=>{if(tab==='Today'&&!$('section').hidden&&!editing&&!dirty)render()})
+ .observe(document.body,{attributes:true,attributeFilter:['data-country','data-abroad','data-traveling','data-travelling']});
+}
 setupCompass();
 setInterval(()=>{if(!$('section').hidden&&day!==dayKey(new Date()))alive()},30000);
 })();
