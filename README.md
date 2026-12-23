@@ -1,6 +1,6 @@
 # Torn Compass
 
-[Install v0.5.0 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
+[Install v0.6.0 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
 
 Track a daily routine, choose a flower run, and compare training costs with actual income. Compass only reads data and records your choices. All game actions stay manual.
 
@@ -8,7 +8,7 @@ Track a daily routine, choose a flower run, and compare training costs with actu
 
 1. Open the install link in a browser with [Tampermonkey](https://www.tampermonkey.net/) enabled. Review the permissions and select Install or Update. If you see source code, use Tampermonkey Dashboard → Utilities → Install from URL with the same link.
 2. Reload Torn and click **Compass** on the left, halfway down. The mobile button uses a compass icon.
-3. Upgrading from 0.1 or 0.2? Update the existing script in the same browser profile to keep its local data. Avoid running two copies. The main branch supplies future updates.
+3. Upgrading from an older version? Update the existing script in the same browser profile to keep its local data. Avoid running two copies. The main branch supplies future updates.
 
 ## Personalize Compass
 
@@ -20,9 +20,9 @@ Track a daily routine, choose a flower run, and compare training costs with actu
 ## Dashboard
 
 - **Today** starts in Training at midnight TCT. Switch to Cans, War or Custom and use Edit routine to save a reusable checklist. Changing routines keeps only shared completed tasks. The last 90 recorded days are retained. The Torn Gym and VaultPilot links open their game pages and check for a visible companion panel when Compass renders. They do not share credentials or settings.
-- **Museum** tracks 11 exotic flowers. Set the weekly goal and already exchanged total, then enter or import current inventory. The goal starts at 21 sets and resets its exchange counter each Monday at 00:00 TCT. Stock carries over. Suggestions favor longer trips with a shortfall and do not check overseas stock or cooldowns. After trading in Torn, use Log exchange before syncing again. If inventory already reflects the trade, correct the weekly total instead to avoid subtracting twice.
+- **Museum** tracks 11 exotic flowers. Set the weekly goal and already exchanged total, then enter or import current inventory. The goal starts at 21 sets and resets its exchange counter each Monday at 00:00 TCT. Stock carries over. Suggestions favor longer trips with a shortfall and do not check overseas stock or cooldowns. With Activity logs enabled, recognized trades are counted automatically, and the last exchange check appears in Museum. Sync exchange logs checks immediately. Inventory sync updates the counts separately. Only use Log exchange for an unrecorded trade; if inventory already reflects the trade, correct the weekly total instead.
 - **Progress** compares base stats with your configured target shares in strength, defense, speed and dexterity order. Set a total goal and separately save or sync snapshots. Each day has one replaceable snapshot. A linear forecast uses the latest and oldest comparable snapshot up to 30 days apart. It needs positive growth and can change with your routine.
-- **Cash** totals manual transactions for the current TCT week. Record actual sales, war payouts and expenses in Torn dollars. A points exchange is not cash income until the points sell. Click the removal button twice to delete a mistaken entry.
+- **Cash** imports supported personal transactions automatically for the current TCT week, shows their source, and keeps a local ledger. It totals actual income, training purchases, other costs, and net cash flow. Faction balance credits are displayed separately. A Museum exchange is not cash income until points sell. Manual transactions remain available for unsupported events. Click the removal button twice to delete a mistaken entry; removed API entries stay ignored.
 
 ## Optional Torn API access
 
@@ -35,15 +35,26 @@ Open **Settings** and enter a 16-character key. Select the data sources it can a
 - **Activity logs** uses the personal log endpoint, which Torn documents as requiring Full Access. Leave this off if you prefer manual tracking. Keys are stored locally when saved. Today also supports a one-time check without saving a key.
 - **Racing** requires a detected finish. **Hunting** requires a recognized hunt. The default reminders and matching checklist labels work across routines. Joining a race, a crash, or a skill update alone doesn't count.
 - **Morning candy jump** looks for candy in the 15 minutes before Ecstasy and at least 400E trained within 15 minutes afterward. **Prepare the overnight Xanax stack** uses successful Xanax use from 10:00 to before 16:00 TCT (6 PM to midnight Philippine time) as a proxy. It cannot confirm your intent. Exact **Xanax**, **Ecstasy**, **Candy jump**, and **Museum exchange** tasks also work.
-- Museum logs must identify flower sets and quantities. The weekly tally uses the greater of the existing tally and verified sets since Monday. A manual total correction establishes a new baseline for later events. Sync inventory for stock. Only log a trade manually if it hasn't already been counted. Review unknown events manually. Cash entries stay manual.
+- Museum logs must identify flower sets and quantities. The weekly tally uses the greater of the existing tally and verified sets since Monday, with recognized log IDs retained across overlapping and partial checks. A manual total correction establishes a new baseline for later events. Sync inventory for stock. Only log a trade manually if it hasn't already been counted. Review unknown events manually.
 
 | Action | API selections | What happens |
 | --- | --- | --- |
 | Museum → Sync from Torn API | user inventory | Review flower counts before applying. Cached data may lag behind a trade. |
 | Progress → Import battle stats | user battlestats | Preview base stats and save a snapshot. |
-| Today → Check activity logs | user log and torn logtypes | Match daily activities and weekly flower exchanges. |
+| Today → Check activity logs / Museum → Sync exchange logs | user log and torn logtypes | Match daily activities and weekly flower exchanges. |
+| Cash → Sync cash now | user log, torn logtypes, torn items | Import supported sales, purchases, and faction payouts; classify purchases by item. |
 
-Enable user inventory, user battlestats, user log and torn logtypes for all three sources. Never post keys in issues. Log matching checks up to five pages each of daily activities and weekly Museum events and uses the exact default task names. It looks for 400E in 15 minutes before a detected refill, 150E within 15 minutes after a refill, and 100E at least 15 minutes after reaching 550E. These are estimates. Review the boxes after syncing. Unchecking a task overrides automatic checks for that day. Other tasks stay manual.
+Enable user inventory, user battlestats, user log, torn logtypes and torn items for all four sources. Never post keys in issues. Log matching checks up to five pages each of daily activities and weekly Museum events and uses the exact default task names. It looks for 400E in 15 minutes before a detected refill, 150E within 15 minutes after a refill, and 100E at least 15 minutes after reaching 550E. These are estimates. Review the boxes after syncing. Unchecking a task overrides automatic checks for that day. Other tasks stay manual.
+
+## Automatic cash ledger
+
+- **Income:** point sales, supported item market/bazaar/shop sales, direct faction payday, and recognized hunting logs with explicit income fields. Point sales can come from any source; the script does not assert that all sold points originated in the Museum.
+- **Expenses:** supported item market, bazaar and home/overseas shop purchases, plus point purchases. Flower purchases, Xanax, Ecstasy, candy and energy drinks are classified from item IDs and the Torn item catalog when available. Unknown or mixed purchases are grouped as Other expenses. Only actual reported amounts are used, never estimated market values or an assumed fee.
+- **Faction credits:** positive organized-crime faction balance credits are shown separately from direct cash. Withdrawals and other internal transfers are not imported, so the totals are not intended to reconcile your entire wallet balance.
+- Automatic import checks up to five pages of supported logs in the current TCT week. It does not backfill earlier weeks, read arbitrary logs or cover every money movement (e.g. stock transactions, direct trades and unsupported payouts). Use manual entries for missing sources. If the item catalog is unavailable, unknown purchases may be classified as Other expenses.
+- Exact matches to manual entries (same date, amount and compatible category) are linked by log ID instead of duplicated. If the category and date match but the amounts differ, review the possible overlap in Cash and choose Add or Skip. Skipped and removed IDs are retained so repeated syncs don't restore them.
+- Point refills, Museum exchanges, free faction items and using already-purchased consumables do not create new cash charges. Actual point purchases are counted separately from refills.
+- Auto-sync requires a saved Full Access key for the personal logs, and a visible Torn tab. With auto-sync off, run Sync cash now or Log data now manually.
 
 ## Development
 
