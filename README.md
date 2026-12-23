@@ -1,14 +1,14 @@
 # Torn Compass
 
-[Install v0.2.0 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
+[Install v0.3.0 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
 
 Track a daily routine, choose a flower run, and compare training costs with actual income. Compass only reads data and records your choices. All game actions stay manual.
 
 ## Getting started
 
 1. Open the install link in a browser with [Tampermonkey](https://www.tampermonkey.net/) enabled. Review the permissions and select Install or Update. If you see source code, use Tampermonkey Dashboard → Utilities → Install from URL with the same link.
-2. Reload Torn and click **Compass** near the lower right. The mobile button uses a compass icon.
-3. Upgrading from 0.1? Update the existing script in the same browser profile to keep its local data. Avoid running two copies. The main branch supplies future updates.
+2. Reload Torn and click **Compass** on the left, halfway down. The mobile button uses a compass icon.
+3. Upgrading from 0.1 or 0.2? Update the existing script in the same browser profile to keep its local data. Avoid running two copies. The main branch supplies future updates.
 
 ## Dashboard
 
@@ -19,7 +19,13 @@ Track a daily routine, choose a flower run, and compare training costs with actu
 
 ## Optional Torn API access
 
-Everything supports manual entry. Enter a key only in the relevant panel. Compass sends it to api.torn.com in an authorization header for that request sequence. It never saves the key or raw logs. Saved data lives in the userscript manager and is shared by tabs using that installation. Use a separate browser profile for separate datasets.
+Open **Settings** and enter a 16-character custom key. Select the data sources it can access, then choose **Save settings**. Automatic sync starts immediately when enabled and checks every 15 minutes while a Torn tab is visible. With auto-sync off, use **Log data now**. No key is needed for manual tracking.
+
+- Drag the floating button or the panel header with mouse or touch. Their locations are saved separately. Use **Reset positions** to return both to the left.
+- **Log data now** pulls enabled sources together and saves successful results. A 15-minute pause protects manual changes to stats or inventory. Automatic pulls replace current inventory and today's snapshot when the hold expires. Torn may cache responses. Close or save unfinished forms to resume automatic sync.
+- **Export JSON** downloads your local history, including up to 100 sync records. It excludes the key. The file may include private task names, financial entries, and stats. Keep it private.
+- Keys are stored in userscript manager storage on this profile, not encrypted by Compass. **Forget key** removes the local copy and stops future requests. To revoke a key, use Torn. API calls go to api.torn.com with an authorization header. Raw personal logs are not retained. One-off checks still work without saving a key.
+- Automatic results include flower inventory, battle stats, and the supported training checks. Manually enter Museum exchanges and cash transactions. If a sync has already deducted an exchange, use the weekly total correction to avoid double counting. Other routine checks remain manual.
 
 | Action | API selections | What happens |
 | --- | --- | --- |
@@ -27,10 +33,11 @@ Everything supports manual entry. Enter a key only in the relevant panel. Compas
 | Progress → Import battle stats | user battlestats | Preview base stats and save a snapshot. |
 | Today → Check gym logs | user log and torn logtypes | Check matching training tasks from today's logs. |
 
-Use a custom key limited to the selections you need. Never post keys in issues. Log matching checks up to five pages of relevant events and uses the exact default task names. It looks for 400E in 15 minutes before a detected refill, 150E within 15 minutes after a refill, and 100E at least 15 minutes after reaching 550E. These are estimates. Review the boxes after syncing. Other tasks stay manual.
+Enable user inventory, user battlestats, user log and torn logtypes for all three sources. Never post keys in issues. Log matching checks up to five pages of relevant events and uses the exact default task names. It looks for 400E in 15 minutes before a detected refill, 150E within 15 minutes after a refill, and 100E at least 15 minutes after reaching 550E. These are estimates. Review the boxes after syncing. Unchecking a task overrides automatic checks for that day. Other tasks stay manual.
 
 ## Development
 
 Run `node build.cjs` then `node --test *.test.cjs` with Node 22 or newer. Edit the source modules and rebuild before committing. To generate a local browser smoke test with fake data, run `node testpage.cjs` and open the resulting smoke.html. Tests use simulated userscript storage and API responses. Live API permissions, browser extension behavior and in-game layout still need verification.
 
 Maintained by [sLurpiixD](https://github.com/sLurpiixD).
+
