@@ -8,12 +8,12 @@ function settingsView(){
  const opt=prefs();
  const toggle=(name,label)=>`<label class="task"><input type="checkbox" name="${name}" ${opt[name]?'checked':''}>${label}</label>`;
  return `<h3>Torn API</h3>
- <p>${savedToken()?'Key saved. Leave blank to keep it.':'No key saved. Manual tracking is available.'} Use a custom key with only the selections below. Stored in Tampermonkey on this profile, outside the export. Requests go only to api.torn.com.</p>
+ <p>${savedToken()?'Key saved. Leave blank to keep it.':'No key saved. Manual tracking is available.'} Activity logs require full access. For other features use a limited key with the selections below. Stored in Tampermonkey on this profile, outside the export. Requests go only to api.torn.com.</p>
  <form id="preferences"><input aria-label="API key" type="password" name="token" placeholder="${savedToken()?'Replace saved key':'16-character API key'}" autocomplete="off" maxlength="64" style="width:100%">
  ${toggle('auto','Auto-sync every 15 minutes while Torn is visible')}
  ${toggle('inventory','Flowers · user inventory')}
  ${toggle('stats','Battle stats · user battlestats')}
- ${toggle('training','Gym tasks · user log + torn logtypes')}
+ ${toggle('training','Activity logs · gym, races, hunts, drugs & Museum')}
  <p>Saving with auto-sync on starts a pull. Synced values replace today’s stats and current flower counts. Manual edits have a 15-minute hold.</p>
  <div class="line"><button class="primary">Save settings</button>${savedToken()?'<button type="button" id="forget">Forget key</button>':''}</div></form>
  <h3>Data log</h3>
@@ -106,7 +106,7 @@ async function syncAll(reason){
    try{results[name]=await fn()}
    catch(err){
     if(err.invalidKey){if(savedToken()===token)GM_setValue(secretKey,'');stop=true;notes.push('Invalid or disabled key removed')}
-    else {notes.push(name+' failed · '+err.message);if(err.limit)stop=true}
+    else {notes.push((name==='training'?'Activity logs':name)+' failed · '+err.message);if(err.limit)stop=true}
    }
   }
   try{
@@ -122,10 +122,8 @@ async function syncAll(reason){
     (fresh.stats??={})[date]=item.stats=results.stats;notes.push('Stats saved');
    }
    if(results.training){
-    const current=fresh.days[date]??={mode:'Training',tasks:[...tasks],done:[]};
-    const found=results.training.done.filter(t=>current.tasks.includes(t)&&!current.unchecked?.includes(t));
-    current.done=[...new Set([...current.done,...found])];
-    item.matched=found;notes.push(results.training.note);
+    const applied=applyActivity(fresh,date,results.training);
+    item.matched=applied.matched;notes.push(applied.note);
    }
    item.summary=notes.join(' · ')||'No updates';
    fresh.syncLog=[item,...(fresh.syncLog||[])].slice(0,100);
