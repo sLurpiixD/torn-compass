@@ -27,6 +27,7 @@ function financeView(state,day,week){
 }
 function syncView(stats){
  return `<details><summary>${stats?'Import battle stats':'Check gym logs'}</summary>
- <p>Optional. Requires ${stats?'user battlestats':'user log and torn logtypes'}. Keys go to api.torn.com only and are never saved. ${stats?'Review before saving.':'Matches the default 400E, refill and later training tasks. Review any checked boxes.'}</p>
- <form class="line" id="${stats?'pullStats':'pullTasks'}"><input type="password" autocomplete="off" required placeholder="Torn API key" aria-label="Torn API key"><button ${busy?'disabled':''}>${busy?'Reading…':stats?'Preview':'Check logs'}</button></form></details>`;
+ <p>Optional. Requires ${stats?'user battlestats':'user log and torn logtypes'}. Configure your saved key in Settings. ${stats?'Review before saving.':'Matches the default 400E, refill and later training tasks. Review any checked boxes.'}</p>
+ <form class="line" id="${stats?'pullStats':'pullTasks'}">${savedToken()?'<small>Using saved key</small>':'<input type="password" autocomplete="off" required placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':stats?'Preview':'Check logs'}</button></form></details>`;
 }
+
