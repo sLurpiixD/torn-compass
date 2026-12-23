@@ -1,8 +1,8 @@
 const fs=require('fs');
 fs.writeFileSync('smoke.html',`<!doctype html><meta charset="utf-8"><body><output>pending</output><script>
-let state;
-function GM_getValue(k,d){return structuredClone(state||d)}
-function GM_setValue(k,d){state=structuredClone(d)}
+let state;const store=new Map();
+function GM_getValue(k,d){return structuredClone(store.get(k)??d)}
+function GM_setValue(k,d){store.set(k,structuredClone(d));if(k==="compass.v1")state=structuredClone(d)}
 function GM_xmlhttpRequest(o){o.onload({status:200,responseText:JSON.stringify({inventory:{items:[{id:276,amount:23}]}})})}
 window.onerror=(m)=>document.querySelector('output').textContent=m;
 ${fs.readFileSync('Torn-Compass.user.js','utf8').replace("mode:'closed'","mode:'open'")}
@@ -18,4 +18,5 @@ click('#cancel');assert($('[name=f2]').value==='5','cancel');click('[data-tab=Pr
 document.querySelector('output').textContent='PASS';
 })().catch(e=>document.querySelector('output').textContent=e.stack)
 </script>`)
+
 
