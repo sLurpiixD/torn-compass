@@ -26,8 +26,8 @@ function financeView(state,day,week){
  ${entries.map((x,i)=>`<div class="line"><span><small>${esc(x.date)}</small><br>${esc(x.type)}</span><b>${money(incomeTypes.includes(x.type)?x.amount:-x.amount)}</b><button data-remove="${i}" aria-label="Remove transaction">×</button></div>`).reverse().join('')||'<p>No transactions yet.</p>'}`;
 }
 function syncView(stats){
- return `<details><summary>${stats?'Import battle stats':'Check gym logs'}</summary>
- <p>Optional. Requires ${stats?'user battlestats':'user log and torn logtypes'}. Configure your saved key in Settings. ${stats?'Review before saving.':'Matches the default 400E, refill and later training tasks. Review any checked boxes.'}</p>
+ return `<details><summary>${stats?'Import battle stats':'Check activity logs'}</summary>
+ <p>Optional. Requires ${stats?'user battlestats':'full access to user log and torn logtypes'}. Configure your saved key in Settings. ${stats?'Review before saving.':'Checks gym sessions, Racing, Hunting, candy jumps, drug use and flower exchanges. Review any checked boxes.'}</p>
  <form class="line" id="${stats?'pullStats':'pullTasks'}">${savedToken()?'<small>Using saved key</small>':'<input type="password" autocomplete="off" required placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':stats?'Preview':'Check logs'}</button></form></details>`;
 }
 
