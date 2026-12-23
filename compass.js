@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.4.0
+// @version      0.4.1
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
@@ -40,7 +40,7 @@ const mark='<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><
 root.innerHTML=`<style>/* CSS */</style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.4</small><button id="close" aria-label="Close">×</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.4.1</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
@@ -106,7 +106,7 @@ function today(p){
  tasks.map((t,i)=>`<label class="task"><input type="checkbox" data-i="${i}" ${done.includes(t)?'checked':''}><span>${esc(t)}</span></label>`).join('')+
  '<button id="customize">Edit routine</button>'}
  ${editing?'':remindersView()}
- <p>Use Settings to sync gym tasks. Check other tasks manually. Each new day starts with Training.</p>`;
+ <p>Resets at 00:00 TCT. Settings can sync gym tasks automatically. Other tasks and reminders are checked manually. Each new day starts with Training.</p>`;
 }
 function museum(p){
  const n=state.weeks[week];
@@ -209,10 +209,18 @@ root.addEventListener('submit',async e=>{
   if(!type||date>day||!Number.isSafeInteger(amount)||amount<1)return;
   (state.ledger??=[]).push({date,type,amount});break;
  }
+ case 'milestone':{
+  const target=parseMilestone(f.elements.namedItem('target').value);
+  if(target===null){$('#milestoneNote').textContent='Enter a positive whole-stat goal, such as 10m or 1b.';return}
+  const pending=preview;
+  state.target=target;save('Milestone saved.');
+  if(pending){preview=pending;render()}
+  return;
+ }
  case 'stats':{
   const values=[0,1,2,3].map(i=>v('s'+i));
   if(!values.some(n=>n>0)){message='Enter at least one nonzero stat.';$('footer').textContent=message;return}
-  (state.hold??={}).stats=Date.now();(state.stats??={})[day]=values;state.target=v('target');break;
+  (state.hold??={}).stats=Date.now();(state.stats??={})[day]=values;break;
  }
  case 'pullStats':
  case 'pullTasks':{
