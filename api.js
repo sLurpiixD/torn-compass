@@ -19,6 +19,8 @@ async function fetchFlowers(key) {
   const invalid = () => new Error('Incomplete inventory response. Try syncing again later.');
   let data;
   try { data = JSON.parse(response.responseText); } catch { throw invalid(); }
+  if ([1,2,10,13,18].includes(data?.error?.code)) throw Object.assign(new Error('Invalid or disabled key.'),{invalidKey:true});
+  if (data?.error?.code===5) throw Object.assign(new Error('Torn API rate limit reached.'),{limit:true});
   if (data?.error) {
     const code = data.error.code;
     if ([1, 2, 7, 13, 16].includes(code)) throw new Error('Check your Torn key and its inventory permission.');
@@ -38,3 +40,4 @@ async function fetchFlowers(key) {
   }
   return counts;
 }
+
