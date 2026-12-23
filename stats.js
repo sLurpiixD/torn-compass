@@ -25,7 +25,7 @@ async function fetchStats(token) {
 }
 
 function statsView(state, day, preview = null) {
-  const names = ['Strength','Defense','Speed','Dexterity'], split = [29,37,27,7];
+  const names = ['Strength','Defense','Speed','Dexterity'], split = state.split || [29,37,27,7];
   const fmt = n => n.toLocaleString('en-US',{maximumFractionDigits:1});
   const sum = a => a.reduce((t,n) => t+n,0);
   const target = state.target || 10000000;
@@ -52,6 +52,11 @@ function statsView(state, day, preview = null) {
     <p>${pace}</p>
     ${values ? '<small>CURRENT SHARE / TARGET SHARE</small>' + names.map((name,i) =>
       `<div class="line"><span>${name} &middot; ${fmt(values[i])}</span><b>${total ? (values[i]/total*100).toFixed(1)+'%' : '-'} / ${split[i]}%</b></div>`).join('') : ''}
+    <details><summary>Edit target shares</summary>
+      <form id="split"><p>Choose your build. Percentages must total 100%. This changes only Compass.</p>
+      ${names.map((name,i)=>`<label class="line">${name} (%) <input type="number" required min="0" max="100" step="0.01" name="share${i}" value="${split[i]}"></label>`).join('')}
+      <p role="status" id="splitNote"></p><button class="primary">Save target shares</button></form>
+    </details>
     <details ${!values || preview ? 'open' : ''}><summary>${preview ? 'Review stats' : 'Enter stats &amp; goal'}</summary>
       <form id="stats">
       ${names.map((name,i) => `<label class="line">${name} ${field('s'+i,preview?.[i] ?? saved[day]?.[i] ?? '',0)}</label>`).join('')}
