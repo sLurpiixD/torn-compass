@@ -15,6 +15,8 @@ async function fetchStats(token) {
   if (response.status !== 200) throw new Error('Battle stats unavailable. Check your key or try later.');
   let body;
   try { body = JSON.parse(response.responseText); } catch { throw new Error('Invalid response from Torn.'); }
+  if ([1,2,10,13,18].includes(body?.error?.code)) throw Object.assign(new Error('Invalid or disabled key.'),{invalidKey:true});
+  if (body?.error?.code===5) throw Object.assign(new Error('Torn API rate limit reached.'),{limit:true});
   if (body?.error?.code === 5) throw new Error('Torn API rate limit reached. Wait a minute and retry.');
   if (body?.error) throw new Error('Check your Torn key and its battle stats permission.');
   const values = ['strength','defense','speed','dexterity'].map(k => body?.battlestats?.[k]?.value);
@@ -60,3 +62,4 @@ function statsView(state, day, preview = null) {
     ${dates.length ? '<details><summary>Recent totals</summary>'+dates.slice(0,14).map(d =>
       `<div class="line"><span>${esc(d)}</span><b>${fmt(sum(saved[d]))}</b></div>`).join('')+'</details>' : ''}`;
 }
+
