@@ -1,13 +1,8 @@
-// Resolve event IDs from Torn instead of downloading unrelated personal logs.
-async function syncTasks(token, day, tasks) {
-  const labels = ['Train stacked energy · 400E', 'Refill and train · 150E', 'Train later · 100E'];
-  if (day !== new Date().toISOString().slice(0, 10)) throw new Error('Day changed. Refresh and retry.');
-  const start = Date.parse(day + 'T00:00:00Z') / 1000;
-  const end = Math.floor(Date.now() / 1000);
+function makeLogRequest(token){
   token = String(token || '').trim();
   if (!/^[a-zA-Z0-9]{16}$/.test(token)) throw new Error('Enter a 16-character Torn API key.');
   const invalid = () => new Error('Incomplete Torn activity data. Check tasks manually.');
-  async function get(path) {
+  return async function get(path) {
     const result = await new Promise((resolve, reject) => {
       const fail = () => reject(new Error('Cannot reach Torn. Check your connection and userscript permissions.'));
       try {
@@ -29,13 +24,23 @@ async function syncTasks(token, day, tasks) {
     if (!body) throw invalid();
     return body;
   }
+}
+
+// Resolve event IDs from Torn instead of downloading unrelated personal logs.
+async function syncTasks(token, day, tasks) {
+  const labels = ['Train stacked energy · 400E', 'Refill and train · 150E', 'Train later · 100E'];
+  if (day !== new Date().toISOString().slice(0, 10)) throw new Error('Day changed. Refresh and retry.');
+  const start = Date.parse(day + 'T00:00:00Z') / 1000;
+  const end = Math.floor(Date.now() / 1000);
+  const get=makeLogRequest(token);
+  const invalid = () => new Error('Incomplete Torn activity data. Check tasks manually.');
   const gym = /^gym train\b/i;
   const refill = /^(?=.*\benergy\b)(?=.*\brefill\b)(?!.*\b(?:fail\w*|nerve|casino|token|coupon)\b)/i;
   const {logtypes} = await get('torn/logtypes');
   if (!Array.isArray(logtypes)) throw invalid();
   const catalog=logtypes.filter(x=>Number.isSafeInteger(x?.id)&&typeof x.title==='string');
   const ids=catalog.filter(x=>gym.test(x.title)||refill.test(x.title)||activityCandidate(x)).map(x=>x.id);
-  const museums=catalog.filter(x=>/\bmuseum\b/i.test(x.title)).map(x=>x.id);
+  const museums=catalog.filter(x=>x.id===7000||/\bmuseum\b/i.test(x.title)).map(x=>x.id);
   if(!ids.length&&!museums.length)throw invalid();
   const seen=new Set(),events=[],actions=[],exchanges=[];
   let incomplete=false,museumUnknown=false;
@@ -54,7 +59,7 @@ async function syncTasks(token, day, tasks) {
         const time=row.timestamp;
         if(isMuseum){
           const count=flowerExchange(row);
-          if(count)exchanges.push({time,count});
+          if(count)exchanges.push({id:String(row.id),time,count});
           else museumUnknown=true;
           continue;
         }
@@ -127,7 +132,11 @@ function applyActivity(s,date,result){
  current.checkedReminders=[...new Set([...(current.checkedReminders||[]),...confirmed.map(r=>r.id)])];
  const w=weekKey(new Date(date+'T00:00:00Z')),anchor=s.exchangeAnchor;
  const base=anchor?.week===w?anchor:{after:0,total:0};
- const observed=result.exchanges.reduce((n,x)=>n+(x.time>base.after?x.count:0),base.total);
+ const prior=s.museumLog?.week===w?s.museumLog.events:[];
+ const events=new Map(prior.map(x=>[x.id,x]));
+ for(const x of result.exchanges)events.set(x.id,x);
+ s.museumLog={week:w,at:Date.now(),events:[...events.values()]};
+ const observed=s.museumLog.events.reduce((n,x)=>n+(x.time>base.after?x.count:0),base.total);
  s.weeks[w]=Math.max(s.weeks[w]||0,observed);
  const matched=[...new Set([...found,...confirmed.map(r=>r.name)])];
  const note=[result.note,matched.length?'Matched '+matched.join(', ')+'.':'',result.exchanges.length?s.weeks[w]+' flower sets this week.':''].filter(Boolean).join(' ');
