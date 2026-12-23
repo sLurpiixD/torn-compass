@@ -1,7 +1,6 @@
 // Resolve event IDs from Torn instead of downloading unrelated personal logs.
 async function syncTasks(token, day, tasks) {
   const labels = ['Train stacked energy · 400E', 'Refill and train · 150E', 'Train later · 100E'];
-  if (!tasks.some(t => labels.includes(t))) return {done: [], note: 'This routine has no supported gym tasks.'};
   if (day !== new Date().toISOString().slice(0, 10)) throw new Error('Day changed. Refresh and retry.');
   const start = Date.parse(day + 'T00:00:00Z') / 1000;
   const end = Math.floor(Date.now() / 1000);
@@ -25,7 +24,7 @@ async function syncTasks(token, day, tasks) {
     try { body = JSON.parse(result.responseText); } catch { throw invalid(); }
     if ([1,2,10,13,18].includes(body?.error?.code)) throw Object.assign(new Error('Invalid or disabled key.'),{invalidKey:true});
   if (body?.error?.code===5) throw Object.assign(new Error('Torn API rate limit reached.'),{limit:true});
-  if (body?.error?.code === 5) throw new Error('API limit reached. Retry in a minute.');
+  if (body?.error?.code===16) throw new Error('Check permissions. Torn requires full access for personal logs.');
     if (body?.error) throw new Error('Check your API key permissions for user log and torn logtypes.');
     if (!body) throw invalid();
     return body;
@@ -34,31 +33,48 @@ async function syncTasks(token, day, tasks) {
   const refill = /^(?=.*\benergy\b)(?=.*\brefill\b)(?!.*\b(?:fail\w*|nerve|casino|token|coupon)\b)/i;
   const {logtypes} = await get('torn/logtypes');
   if (!Array.isArray(logtypes)) throw invalid();
-  const ids = logtypes.filter(x => Number.isSafeInteger(x?.id) && (gym.test(x.title) || refill.test(x.title))).map(x => x.id);
-  if (!ids.length) throw invalid();
-  const seen = new Set(), events = [];
-  let cursor = '', incomplete = false;
-  for (let page = 0; page < 5; page++) {
-    const data = await get('user/log?log=' + ids.join(',') + '&limit=100&from=' + start +
-      (cursor ? '&nanostamp=' + encodeURIComponent(cursor) : '&to=' + end));
-    const rows = data.log ?? data.logs;
-    if (!Array.isArray(rows)) throw invalid();
-    for (const row of rows) {
-      if (!row?.id || !Number.isFinite(row.timestamp) || !row.details?.title) throw invalid();
-      if (seen.has(row.id) || row.timestamp < start || row.timestamp > end || row.timestamp >= start + 86400) continue;
-      seen.add(row.id);
-      if (refill.test(row.details.title)) events.push({time: row.timestamp, refill: true});
-      if (gym.test(row.details.title)) {
-        const energy = row.data?.energy_used;
-        if (Number.isSafeInteger(energy) && energy > 0) events.push({time: row.timestamp, energy});
-        else incomplete = true;
+  const catalog=logtypes.filter(x=>Number.isSafeInteger(x?.id)&&typeof x.title==='string');
+  const ids=catalog.filter(x=>gym.test(x.title)||refill.test(x.title)||activityCandidate(x)).map(x=>x.id);
+  const museums=catalog.filter(x=>/\bmuseum\b/i.test(x.title)).map(x=>x.id);
+  if(!ids.length&&!museums.length)throw invalid();
+  const seen=new Set(),events=[],actions=[],exchanges=[];
+  let incomplete=false,museumUnknown=false;
+  async function scan(selected,from,isMuseum){
+    if(!selected.length)return;
+    let cursor='';
+    for(let page=0;page<5;page++){
+      const data=await get('user/log?log='+selected.join(',')+'&limit=100&from='+from+
+        (cursor?'&nanostamp='+encodeURIComponent(cursor):'&to='+end));
+      const rows=data.log??data.logs;
+      if(!Array.isArray(rows))throw invalid();
+      for(const row of rows){
+        if(!row?.id||!Number.isFinite(row.timestamp)||!row.details?.title)throw invalid();
+        if(seen.has(row.id)||row.timestamp<from||row.timestamp>end||row.timestamp>=start+86400)continue;
+        seen.add(row.id);
+        const time=row.timestamp;
+        if(isMuseum){
+          const count=flowerExchange(row);
+          if(count)exchanges.push({time,count});
+          else museumUnknown=true;
+          continue;
+        }
+        const type=activityType(row);
+        if(type)actions.push({type,time});
+        if(refill.test(row.details.title))events.push({time,refill:true});
+        if(gym.test(row.details.title)){
+          const energy=row.data?.energy_used;
+          if(Number.isSafeInteger(energy)&&energy>0)events.push({time,energy});
+          else incomplete=true;
+        }
       }
+      const next=data._metadata?.nanostamp;
+      if(!rows.length||(!data._metadata?.links?.prev&&rows.length<100))break;
+      if(!next||next===cursor||page===4){incomplete=true;break}
+      cursor=next;
     }
-    const next = data._metadata?.nanostamp;
-    if (!rows.length || (!data._metadata?.links?.prev && rows.length < 100)) break;
-    if (!next || next === cursor || page === 4) { incomplete = true; break; }
-    cursor = next;
   }
+  await scan(ids,start,false);
+  if(museums.length)await scan(museums,start-((new Date(start*1000).getUTCDay()+6)%7)*86400,true);
   // A burst of 400E within 15 min is evidence of a stack. Require a
   // separate 150E after a refill, and a later session for the final 100E.
   events.sort((a,b) => a.time - b.time);
@@ -79,9 +95,42 @@ async function syncTasks(token, day, tasks) {
     if (at550 !== null && time - at550 >= 900) later += energy;
     if (later >= 100) matched.add(labels[2]);
   }
+  const flags=new Set(actions.map(a=>a.type));
+  // Candy followed by Ecstasy and at least 400E trained in the same 15-minute window.
+  for(const ec of actions.filter(a=>a.type==='ecstasy')){
+    const candy=actions.some(a=>a.type==='candy'&&a.time<=ec.time&&ec.time-a.time<=900);
+    const trained=events.reduce((n,e)=>n+(e.time>=ec.time&&e.time-ec.time<=900?e.energy||0:0),0);
+    if(candy&&trained>=400)flags.add('jump');
+  }
+  if(exchanges.some(x=>x.time>=start))flags.add('museum');
+  const names=new Map([['racing','race'],['hunting','hunt'],['xanax','xanax'],['take xanax','xanax'],
+    ['ecstasy','ecstasy'],['take ecstasy','ecstasy'],['morning candy jump','jump'],['candy jump','jump'],
+    ['museum exchange','museum'],['exchange flower sets','museum']]);
+  if(actions.some(a=>a.type==='xanax'&&a.time>=start+10*3600&&a.time<start+16*3600))
+    flags.add('night');
+  names.set('prepare the overnight xanax stack','night');
+  const matches=name=>flags.has(names.get(name.trim().toLowerCase()));
   return {
-    done: tasks.filter(t => matched.has(t)),
-    note: (incomplete ? 'Partial logs. At least ' : '') + total + 'E trained today. Check other tasks manually.'
+    done: tasks.filter(t=>matched.has(t)||matches(t)),matches,exchanges,
+    note:(incomplete?'Partial logs. At least ':'')+total+'E trained today.'+
+      (museumUnknown?' Unrecognized Museum entries skipped.':'')
   };
 }
 
+function applyActivity(s,date,result){
+ const current=s.days[date]??={mode:'Training',tasks:[...s.templates.Training],done:[]};
+ const found=result.done.filter(t=>current.tasks.includes(t)&&!current.unchecked?.includes(t));
+ current.done=[...new Set([...current.done,...found])];
+ const reminders=s.reminders??[{id:'race',name:'Racing',where:'daily'},{id:'hunt',name:'Hunting',where:'south-africa'}];
+ const confirmed=reminders.filter(r=>result.matches(r.name)&&!current.skippedReminders?.includes(r.id)&&
+   (r.where==='daily'||r.where==='south-africa'&&r.name.toLowerCase()==='hunting'||r.where==='torn'&&r.name.toLowerCase()==='racing'));
+ current.checkedReminders=[...new Set([...(current.checkedReminders||[]),...confirmed.map(r=>r.id)])];
+ const w=weekKey(new Date(date+'T00:00:00Z')),anchor=s.exchangeAnchor;
+ const base=anchor?.week===w?anchor:{after:0,total:0};
+ const observed=result.exchanges.reduce((n,x)=>n+(x.time>base.after?x.count:0),base.total);
+ s.weeks[w]=Math.max(s.weeks[w]||0,observed);
+ const matched=[...new Set([...found,...confirmed.map(r=>r.name)])];
+ const note=[result.note,matched.length?'Matched '+matched.join(', ')+'.':'',result.exchanges.length?s.weeks[w]+' flower sets this week.':''].filter(Boolean).join(' ');
+ current.activityNote=note;
+ return {matched,note};
+}
