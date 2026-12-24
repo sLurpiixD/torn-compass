@@ -27,6 +27,23 @@ function makeLogRequest(token){
 }
 
 // Resolve event IDs from Torn instead of downloading unrelated personal logs.
+function museumExchange(row){
+ const count=flowerExchange(row);
+ if(count)return {collection:'flowers',count};
+ const d=row.data,title=row.details.title;
+ if(!d||d.success===false||d.success===0||/fail|cancel|refund/i.test(title)||
+   (row.details.id!==7000&&!/^museum exchange/i.test(title)))return null;
+ const clean=x=>String(x).toLowerCase().replace(/[_-]/g,' ').trim().replace(/ +sets?$/,'').replace(/s$/,'');
+ const labels=[d.set,d.set_name].filter(x=>x!==undefined).map(clean);
+ if(!labels.length||!labels.every(x=>x===labels[0]))return null;
+ const key=Object.keys(collections).find(k=>k!=='flowers'&&
+  [collections[k].label,...(collections[k].items.length===1?[collections[k].items[0][1]]:[])].some(x=>clean(x)===labels[0]));
+ const q=[d.quantity,d.sets,d.set_quantity].filter(x=>x!==undefined);
+ if(!key||!q.length||!q.every(x=>/^\d+$/.test(String(x))&&Number(x)===Number(q[0])))return null;
+ const n=Number(q[0]),base=collections[key].points;
+ if(n<1||n>1000||[d.points_received,d.points].some(x=>x!==undefined&&![base*n,Math.round(base*n*1.1),Math.round(base*1.1)*n].includes(Number(x))))return null;
+ return {collection:key,count:n};
+}
 async function syncTasks(token, day, tasks) {
   const labels = ['Train stacked energy · 400E', 'Refill and train · 150E', 'Train later · 100E'];
   if (day !== new Date().toISOString().slice(0, 10)) throw new Error('Day changed. Refresh and retry.');
@@ -58,8 +75,8 @@ async function syncTasks(token, day, tasks) {
         seen.add(row.id);
         const time=row.timestamp;
         if(isMuseum){
-          const count=flowerExchange(row);
-          if(count)exchanges.push({id:String(row.id),time,count});
+          const exchange=museumExchange(row);
+          if(exchange)exchanges.push({id:String(row.id),time,...exchange});
           else museumUnknown=true;
           continue;
         }
@@ -108,9 +125,10 @@ async function syncTasks(token, day, tasks) {
     if(candy&&trained>=400)flags.add('jump');
   }
   if(exchanges.some(x=>x.time>=start))flags.add('museum');
+  if(exchanges.some(x=>x.time>=start&&x.collection==='flowers'))flags.add('flowerExchange');
   const names=new Map([['racing','race'],['hunting','hunt'],['xanax','xanax'],['take xanax','xanax'],
     ['ecstasy','ecstasy'],['take ecstasy','ecstasy'],['morning candy jump','jump'],['candy jump','jump'],
-    ['museum exchange','museum'],['exchange flower sets','museum']]);
+    ['museum exchange','museum'],['exchange flower sets','flowerExchange']]);
   if(actions.some(a=>a.type==='xanax'&&a.time>=start+10*3600&&a.time<start+16*3600))
     flags.add('night');
   names.set('prepare the overnight xanax stack','night');
@@ -130,16 +148,20 @@ function applyActivity(s,date,result){
  const confirmed=reminders.filter(r=>result.matches(r.name)&&!current.skippedReminders?.includes(r.id)&&
    (r.where==='daily'||r.where==='south-africa'&&r.name.toLowerCase()==='hunting'||r.where==='torn'&&r.name.toLowerCase()==='racing'));
  current.checkedReminders=[...new Set([...(current.checkedReminders||[]),...confirmed.map(r=>r.id)])];
- const w=weekKey(new Date(date+'T00:00:00Z')),anchor=s.exchangeAnchor;
+ const w=weekKey(new Date(date+'T00:00:00Z'));
+ const keys=new Set(['flowers',...Object.keys(s.trackers||{}),...result.exchanges.map(x=>x.collection||'flowers')]);
+ for(const id of keys){
+ const target=id==='flowers'?s:tracker(s,id),anchor=target.exchangeAnchor;
  const base=anchor?.week===w?anchor:{after:0,total:0};
- const prior=s.museumLog?.week===w?s.museumLog.events:[];
+ const prior=target.museumLog?.week===w?target.museumLog.events:[];
  const events=new Map(prior.map(x=>[x.id,x]));
- for(const x of result.exchanges)events.set(x.id,x);
- s.museumLog={week:w,at:Date.now(),events:[...events.values()]};
- const observed=s.museumLog.events.reduce((n,x)=>n+(x.time>base.after?x.count:0),base.total);
- s.weeks[w]=Math.max(s.weeks[w]||0,observed);
+ for(const x of result.exchanges)if((x.collection||'flowers')===id)events.set(x.id,x);
+ target.museumLog={week:w,at:Date.now(),events:[...events.values()]};
+ const observed=target.museumLog.events.reduce((n,x)=>n+(x.time>base.after?x.count:0),base.total);
+ target.weeks[w]=Math.max(target.weeks[w]||0,observed);
+ }
  const matched=[...new Set([...found,...confirmed.map(r=>r.name)])];
- const note=[result.note,matched.length?'Matched '+matched.join(', ')+'.':'',result.exchanges.length?s.weeks[w]+' flower sets this week.':''].filter(Boolean).join(' ');
+ const note=[result.note,matched.length?'Matched '+matched.join(', ')+'.':'',result.exchanges.length?result.exchanges.length+' Museum events verified.':''].filter(Boolean).join(' ');
  current.activityNote=note;
  return {matched,note};
 }
