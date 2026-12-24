@@ -10,7 +10,7 @@ class Clock extends Date {
  constructor(...args){super(...(args.length?args:[Date.now()+offset]))}
  static now(){return Date.now()+offset}
 }
-let invalid=false,cashFixture=false;
+let inventoryFixture=null,invalid=false,cashFixture=false;
 const root={querySelector:s=>nodes[s]??=fake(),querySelectorAll:()=>[],addEventListener:(e,h)=>events[e]=h};
 let saved;
 vm.runInNewContext(fs.readFileSync('Torn-Compass.user.js','utf8'),{
@@ -18,10 +18,11 @@ vm.runInNewContext(fs.readFileSync('Torn-Compass.user.js','utf8'),{
  navigator:{},innerWidth:1200,innerHeight:900,window:{addEventListener(){}},ResizeObserver:class{observe(){}},document:{addEventListener(){},visibilityState:"visible",createElement:()=>({attachShadow:()=>root}),body:{dataset,append(){}}},crypto,setInterval(fn,n){if(n===60000)timer.push(fn)},
  GM_getValue:(k,d)=>structuredClone(storage.get(k)??d),GM_setValue:(k,d)=>{storage.set(k,structuredClone(d));if(k==="compass.v1")saved=structuredClone(d)},
  GM_xmlhttpRequest:o=>{calls.push(o.url);let data=invalid?{error:{code:2}}:o.url.includes('battlestats')?{battlestats:Object.fromEntries(['strength','defense','speed','dexterity'].map(k=>[k,{value:42}]))}:{inventory:{items:[{id:276,amount:23}]}};
+ if(inventoryFixture&&o.url.includes('user/inventory'))data=inventoryFixture;
  if(cashFixture&&!invalid){
   const museum={id:7000,title:'Museum exchange'},sale={id:5011,title:'Points market sell'},time=Math.floor(Clock.now()/1000);
   if(o.url.includes('torn/logtypes'))data={logtypes:[museum,sale]};
-  if(o.url.includes('log=7000&'))data={log:[{id:'museum-event',timestamp:time,details:museum,data:{set:'Flower Set',quantity:2,points_received:20}}]};
+  if(o.url.includes('log=7000&'))data={log:[{id:'plushie-event',timestamp:time,details:museum,data:{set:'Plushie Set',quantity:4,points_received:40}},{id:'museum-event',timestamp:time,details:museum,data:{set:'Flower Set',quantity:2,points_received:20}}]};
   if(o.url.includes('log=5011&'))data={log:[{id:'cash-event',timestamp:time,details:sale,data:{quantity:20,cost_total:800000}}]};
  }
  o.onload({status:200,responseText:JSON.stringify(data)})}
@@ -112,6 +113,22 @@ const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elemen
  await submit('pullCash');assert.equal(saved.ledger.filter(x=>x.logId==='cash-event').length,1);
  click('','Museum');await submit('pullTasks');assert.equal(Object.values(saved.weeks).reduce((a,b)=>a+b,0),exchangeTotal);
  assert.match(html(),/1 recognized flower exchange events/);
+ const choose=value=>events.change({target:{id:'collection',value,matches:()=>false}});
+ const previous=structuredClone(saved.weeks);
+ await submit('refresh');assert.equal(saved.counts[2],23);assert.match(html(),/Flowers refreshed/);
+ choose('plushies');assert.match(html(),/Lion Plushie/);assert.equal(Object.values(saved.trackers.plushies.weeks).at(-1),4);
+ inventoryFixture={inventory:{items:[{id:281,amount:9},{id:281,amount:50,faction_owned:true}]}};
+ await submit('refresh');assert.equal(saved.trackers.plushies.counts[0],9);assert.match(calls.at(-1),/cat=Plushie/);
+ await submit('goal',{goal:6,total:3});
+ inventoryFixture={inventory:{items:[]},_metadata:{links:{next:'more'}}};
+ await submit('refresh');assert.equal(saved.trackers.plushies.counts[0],9);assert.match(html(),/Saved counts unchanged/);
+ choose('senet');await submit('stock',{f0:3,f1:9,f2:10});await submit('goal',{goal:2,total:0});
+ assert.match(html(),/1 more White Senet Pawn/);
+ await submit('log',{sets:1});assert.deepEqual(saved.trackers.senet.counts,[2,4,5]);
+ choose('flowers');assert.deepEqual(saved.weeks,previous);assert.equal(saved.goal,21);assert.equal(saved.counts[2],23);
+ choose('plushies');assert.equal(saved.trackers.plushies.goal,6);
+ await submit('pullTasks');assert.equal(saved.trackers.plushies.museumLog.events.length,1);
+ assert.equal(saved.museumLog.events.length,1);
  console.log('Panel, dragging, key removal, manual and scheduled sync passed');
 })();
 
