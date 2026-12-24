@@ -1,6 +1,6 @@
 # Torn Compass
 
-[Install v0.7.0 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
+[Install v0.7.1 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
 
 Track a daily routine, plan Museum collections, and compare training costs with actual income. Compass only reads data and records your choices. All game actions stay manual.
 
@@ -11,6 +11,8 @@ Track a daily routine, plan Museum collections, and compare training costs with 
 3. Upgrading from an older version? Update the existing script in the same browser profile to keep its local data. Avoid running two copies. The main branch supplies future updates.
 
 ## Personalize Compass
+
+Cash amounts, battle stat snapshots, total goals, Museum inventory, weekly goals and exchange counts accept k, m, b and t (case insensitive). For example, 850k = 850,000 and 1.5m = 1,500,000. The result must be a whole number within the field limit. Dates and percentages keep their usual formats.
 
 - **Progress → Total goal** accepts whole-stat counts with optional k, m, b or t suffixes, such as 10m, 20m, 100m and 1.5b. Pick a suggestion or enter your own goal, then press Save goal. The goal saves independently of the battle stats snapshot and target shares.
 - **Progress → Edit target shares** sets the four percentages independently of the total stat goal. Current shares come from the latest snapshot. Targets start at 29/37/27/7, accept two decimal places, and must total 100%. This does not change Torn Gym.
