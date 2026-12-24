@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.7.0
+// @version      0.7.1
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
@@ -174,7 +174,8 @@ function financeView(state,day,week){
  <details><summary>Record a manual transaction</summary>
  <form id="cash"><label class="line">Date <input type="date" required name="date" value="${day}" max="${day}" min="2004-01-01"></label>
  <label class="line">Category <select name="category">${categories.map((t,i)=>`<option value="${i}">${positiveCash(t)?'+':'-'} ${t}</option>`).join('')}</select></label>
- <label class="line">Total in Torn dollars ${num('amount','',1,999999999999).replace('<input ','<input style="width:155px" ')}</label>
+ <label class="line">Total in Torn dollars ${num('amount','')}</label>
+ <p>Use k, m, b or t. E.g. 850k, 10m, 1.5b.</p>
  <button class="primary">Record transaction</button></form>
  <p>Use manual entries only for transactions missing from the API.</p></details>
  <h3>Transaction history</h3>
@@ -551,7 +552,7 @@ async function fetchStats(token) {
 }
 
 // Parse exact whole-stat milestones without floating-point rounding.
-function parseMilestone(input) {
+function parseMilestone(input, min=1, max=Number.MAX_SAFE_INTEGER) {
   const text = String(input ?? '').trim();
   if (text.length > 40) return null;
   const match = /^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d+))?\s*([kmbt])?$/i.exec(text);
@@ -563,7 +564,7 @@ function parseMilestone(input) {
   const scaled = BigInt(match[1].replaceAll(',','') + fraction) * 10n ** BigInt(zeros);
   if (scaled % divisor !== 0n) return null;
   const result = scaled / divisor;
-  return result > 0n && result <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(result) : null;
+  return result >= BigInt(min) && result <= BigInt(Math.min(max,Number.MAX_SAFE_INTEGER)) ? Number(result) : null;
 }
 
 function milestoneLabel(n) {
@@ -596,7 +597,6 @@ function statsView(state, day, preview = null) {
       if (arrival <= 8640000000000000) pace += ` At this pace, estimated goal date ${new Date(arrival).toISOString().split('T')[0]}.`;
     }
   }
-  const field = (id,v,min) => num(id,v,min,Number.MAX_SAFE_INTEGER).replace('<input ','<input style="width:145px" ');
   return `<h3>Battle stats</h3>
     <div class="line"><strong>${values ? fmt(total) : 'No data'}</strong><small>${preview ? 'UNSAVED PREVIEW' : esc(latest || '')}</small></div>
     ${meter(total,target)}
@@ -616,8 +616,8 @@ function statsView(state, day, preview = null) {
       <p role="status" id="splitNote"></p><button class="primary">Save target shares</button></form>
     </details>
     <details ${!values || preview ? 'open' : ''}><summary>${preview ? 'Review stats' : 'Enter stats'}</summary>
-      <form id="stats">
-      ${names.map((name,i) => `<label class="line">${name} ${field('s'+i,preview?.[i] ?? saved[day]?.[i] ?? '',0)}</label>`).join('')}
+      <form id="stats"><small>Use k, m, b or t. E.g. 850k, 10m, 1.5b.</small>
+      ${names.map((name,i) => `<label class="line">${name} ${num('s'+i,preview?.[i] ?? saved[day]?.[i] ?? '')}</label>`).join('')}
       <p>Use base stats before modifiers. Saving replaces any snapshot for ${esc(day)} TCT.</p>
       <button class="primary">Save snapshot</button></form>
     </details>
@@ -840,7 +840,7 @@ footer{max-height:5.5em;overflow:auto}
 </style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.7.0</small><button id="close" aria-label="Close">×</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.7.1</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
@@ -866,7 +866,7 @@ function save(note=""){
  message=note;preview=null;editing=false;render();
 }
 const meter=(a,b)=>`<progress value="${Math.min(a,b)}" max="${b||1}"></progress>`;
-const num=(name,value,min=0,max=99999999)=>`<input type="number" aria-label="${name}" name="${name}" required min="${min}" max="${max}" value="${value}" inputmode="numeric">`;
+const num=(name,value)=>`<input type="text" autocomplete="off" spellcheck="false" maxlength="40" aria-label="${name}" name="${name}" required value="${value}" style="width:${name==='amount'?155:name.startsWith('s')&&name!=='sets'?145:80}px;padding:6px" title="Use k, m, b or t for whole amounts">`;
 function route(p){
  const id=selectedSet(state),t=tracker(state),items=collections[id].items;
  if(!t.updated&&!(tab==='Museum'&&preview))return 'Refresh inventory or enter counts to plan your collection.';
@@ -928,13 +928,13 @@ function museum(p){
  ${t.museumLog?.week===week?`<p>Last exchange check: ${esc(new Date(t.museumLog.at).toLocaleString())}<br>${t.museumLog.events.length} recognized ${id==='flowers'?'flower':esc(label)} exchange events this week.</p>`:''}
  <form id="pullTasks" class="line">${savedToken()?'<small>Using saved key</small>':'<input type="password" required autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading...':'Sync exchange logs'}</button></form>
  <details><summary>Weekly goal &amp; exchange total</summary>
- <form id="goal"><label class="line">Weekly goal ${num('goal',t.goal,1)}</label><label class="line">Already exchanged ${num('total',n)}</label>
+ <form id="goal"><small>Use k, m, b or t. E.g. 1k, 2.5k.</small><label class="line">Weekly goal ${num('goal',t.goal)}</label><label class="line">Already exchanged ${num('total',n)}</label>
  <p>Correct the weekly total here. This leaves inventory unchanged.</p><button>Save totals</button></form></details>
- ${!preview&&t.updated&&p.ready?`<details><summary>Manually log a missing exchange</summary><form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>Manual fallback only. Use once before syncing any unrecorded exchange. Subtracts the required items from saved counts.</p></form></details>`:''}
+ ${!preview&&t.updated&&p.ready?`<details><summary>Manually log a missing exchange</summary><form id="log"><small>Use k, m, b or t within available stock.</small><div class="line">${num('sets',Math.min(p.ready,p.remaining||1))}<button>Log exchange</button></div><p>Manual fallback only. Use once before syncing any unrecorded exchange. Subtracts the required items from saved counts.</p></form></details>`:''}
  <details ${preview?'open':''}><summary>Preview inventory before applying</summary>
  <p>Optional. Use a key with user inventory access. Uses the saved key if available. Cached counts may lag behind purchases or exchanges.</p>
  <form id="sync" class="line">${savedToken()?'<small>Using saved key</small>':'<input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':'Preview'}</button></form></details>
- <form id="stock"><div class="flower"><small>ITEM</small><small>${preview?'API':'OWNED'}</small><small>NEED</small></div>
+ <form id="stock"><small>Use k, m, b or t. E.g. 1k, 2.5k.</small><div class="flower"><small>ITEM</small><small>${preview?'API':'OWNED'}</small><small>NEED</small></div>
  ${items.map(([,f,place,qty=1],i)=>`<label class="flower"><span>${esc(f)}<small>${esc(place||'')}${qty>1?' × '+qty+' per set':''}</small></span>${num('f'+i,(preview||t.counts)[i])}<b>${p.needed[i]||'✓'}</b></label>`).join('')}
  <div class="line"><button class="primary">${preview?'Apply API counts':'Save counts'}</button>${preview?'<button type="button" id="cancel">Discard</button>':''}</div></form>`;
 }
@@ -1011,13 +1011,34 @@ root.addEventListener('change',e=>{
   record.done=x.checked?[...record.done,t]:record.done.filter(s=>s!==t);save();
  }else if(x.closest('#stock')){
   const fields=[...root.querySelectorAll('#stock input')];
-  fields.forEach(f=>f.parentNode.querySelector('b').textContent=Math.max(0,(tracker(state).goal-tracker(state).weeks[week])*(collections[selectedSet(state)].items[fields.indexOf(f)][3]||1)-Number(f.value))||'✓');
+  fields.forEach((f,i)=>{
+   const owned=parseMilestone(f.value,0),t=tracker(state);
+   const need=(t.goal-t.weeks[week])*(collections[selectedSet(state)].items[i][3]||1);
+   f.parentNode.querySelector('b').textContent=owned===null?'?':Math.max(0,need-owned)||'\u2713';
+  });
  }
 });
 root.addEventListener('submit',async e=>{
  e.preventDefault();if(e.target.id!=='preferences'&&!alive())return;
- const f=e.target,v=k=>Number(f.elements.namedItem(k).value);
+ const f=e.target,parsed=new Map(),v=k=>parsed.get(k)??Number(f.elements.namedItem(k).value);
  const selection=selectedSet(state),t=tracker(state),items=collections[selection].items;
+ // Validate every field before changing any saved data.
+ const safe=Number.MAX_SAFE_INTEGER;
+ const limits={
+  cash:[['amount',1,safe]],
+  stats:[0,1,2,3].map(i=>['s'+i,0,safe]),
+  goal:[['goal',1,Math.floor(safe/Math.max(...items.map(x=>x[3]||1)))],['total',0,safe]],
+  log:[['sets',1,Math.min(safe-t.weeks[week],setPlan(selection,t.counts,t.goal,t.weeks[week]).ready)]],
+  stock:items.map((_,i)=>['f'+i,0,safe])
+ };
+ for(const [name,min,max] of limits[f.id]||[]){
+  const input=f.elements.namedItem(name),value=parseMilestone(input.value,min,max);
+  if(value===null){
+   $('footer').textContent='Enter a whole amount from '+min+' to '+max.toLocaleString('en-US')+'. Try 1k or 1.5m within range.';
+   input.focus?.();return;
+  }
+  parsed.set(name,value);
+ }
  switch(f.id){
  case 'split':{
   const shares=[0,1,2,3].map(i=>v('share'+i));
@@ -1050,6 +1071,7 @@ root.addEventListener('submit',async e=>{
  }
  case 'stats':{
   const values=[0,1,2,3].map(i=>v('s'+i));
+  if(!Number.isSafeInteger(values.reduce((a,b)=>a+b,0))){$('footer').textContent='Combined stats exceed the supported total.';return}
   if(!values.some(n=>n>0)){message='Enter at least one nonzero stat.';$('footer').textContent=message;return}
   (state.hold??={}).stats=Date.now();(state.stats??={})[day]=values;break;
  }

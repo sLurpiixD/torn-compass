@@ -25,7 +25,7 @@ async function fetchStats(token) {
 }
 
 // Parse exact whole-stat milestones without floating-point rounding.
-function parseMilestone(input) {
+function parseMilestone(input, min=1, max=Number.MAX_SAFE_INTEGER) {
   const text = String(input ?? '').trim();
   if (text.length > 40) return null;
   const match = /^(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d+))?\s*([kmbt])?$/i.exec(text);
@@ -37,7 +37,7 @@ function parseMilestone(input) {
   const scaled = BigInt(match[1].replaceAll(',','') + fraction) * 10n ** BigInt(zeros);
   if (scaled % divisor !== 0n) return null;
   const result = scaled / divisor;
-  return result > 0n && result <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(result) : null;
+  return result >= BigInt(min) && result <= BigInt(Math.min(max,Number.MAX_SAFE_INTEGER)) ? Number(result) : null;
 }
 
 function milestoneLabel(n) {
@@ -70,7 +70,6 @@ function statsView(state, day, preview = null) {
       if (arrival <= 8640000000000000) pace += ` At this pace, estimated goal date ${new Date(arrival).toISOString().split('T')[0]}.`;
     }
   }
-  const field = (id,v,min) => num(id,v,min,Number.MAX_SAFE_INTEGER).replace('<input ','<input style="width:145px" ');
   return `<h3>Battle stats</h3>
     <div class="line"><strong>${values ? fmt(total) : 'No data'}</strong><small>${preview ? 'UNSAVED PREVIEW' : esc(latest || '')}</small></div>
     ${meter(total,target)}
@@ -90,8 +89,8 @@ function statsView(state, day, preview = null) {
       <p role="status" id="splitNote"></p><button class="primary">Save target shares</button></form>
     </details>
     <details ${!values || preview ? 'open' : ''}><summary>${preview ? 'Review stats' : 'Enter stats'}</summary>
-      <form id="stats">
-      ${names.map((name,i) => `<label class="line">${name} ${field('s'+i,preview?.[i] ?? saved[day]?.[i] ?? '',0)}</label>`).join('')}
+      <form id="stats"><small>Use k, m, b or t. E.g. 850k, 10m, 1.5b.</small>
+      ${names.map((name,i) => `<label class="line">${name} ${num('s'+i,preview?.[i] ?? saved[day]?.[i] ?? '')}</label>`).join('')}
       <p>Use base stats before modifiers. Saving replaces any snapshot for ${esc(day)} TCT.</p>
       <button class="primary">Save snapshot</button></form>
     </details>

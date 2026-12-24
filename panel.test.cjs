@@ -129,6 +129,21 @@ const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elemen
  choose('plushies');assert.equal(saved.trackers.plushies.goal,6);
  await submit('pullTasks');assert.equal(saved.trackers.plushies.museumLog.events.length,1);
  assert.equal(saved.museumLog.events.length,1);
+ click('','Cash');
+ const size=saved.ledger.length;
+ for(const [amount,expected] of [['850K',850000],['1.25m',1250000],['2b',2e9],['1t',1e12]]){
+  await submit('cash',{category:3,amount,date:tomorrow});assert.equal(saved.ledger.at(-1).amount,expected);
+ }
+ for(const amount of ['0','1.0001k','-1m','1e6','999999t'])await submit('cash',{category:3,amount,date:tomorrow});
+ assert.equal(saved.ledger.length,size+4);
+ click('','Progress');await submit('stats',{s0:'10m',s1:'20M',s2:'1.5b',s3:'0'});
+ assert.deepEqual(saved.stats[tomorrow],[1e7,2e7,1.5e9,0]);
+ await submit('stats',{s0:'10m',s1:'bad',s2:'0',s3:'0'});assert.equal(saved.stats[tomorrow][1],2e7);
+ click('','Museum');choose('senet');
+ await submit('goal',{goal:'2k',total:'0'});assert.equal(saved.trackers.senet.goal,2000);
+ await submit('stock',{f0:'1k',f1:'5k',f2:'5K'});
+ await submit('log',{sets:'1.1k'});assert.deepEqual(saved.trackers.senet.counts,[1000,5000,5000]);
+ await submit('log',{sets:'1k'});assert.deepEqual(saved.trackers.senet.counts,[0,0,0]);
  console.log('Panel, dragging, key removal, manual and scheduled sync passed');
 })();
 

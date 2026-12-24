@@ -28,7 +28,8 @@ function financeView(state,day,week){
  <details><summary>Record a manual transaction</summary>
  <form id="cash"><label class="line">Date <input type="date" required name="date" value="${day}" max="${day}" min="2004-01-01"></label>
  <label class="line">Category <select name="category">${categories.map((t,i)=>`<option value="${i}">${positiveCash(t)?'+':'-'} ${t}</option>`).join('')}</select></label>
- <label class="line">Total in Torn dollars ${num('amount','',1,999999999999).replace('<input ','<input style="width:155px" ')}</label>
+ <label class="line">Total in Torn dollars ${num('amount','')}</label>
+ <p>Use k, m, b or t. E.g. 850k, 10m, 1.5b.</p>
  <button class="primary">Record transaction</button></form>
  <p>Use manual entries only for transactions missing from the API.</p></details>
  <h3>Transaction history</h3>
