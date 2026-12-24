@@ -11,11 +11,11 @@ function settingsView(){
  <p>${savedToken()?'Key saved. Leave blank to keep it.':'No key saved. Manual tracking is available.'} Activity logs require full access. For other features use a limited key with the selections below. Stored in Tampermonkey on this profile, outside the export. Requests go only to api.torn.com.</p>
  <form id="preferences"><input aria-label="API key" type="password" name="token" placeholder="${savedToken()?'Replace saved key':'16-character API key'}" autocomplete="off" maxlength="64" style="width:100%">
  ${toggle('auto','Auto-sync every 15 minutes while Torn is visible')}
- ${toggle('inventory','Flowers · user inventory')}
+ ${toggle('inventory','Selected Museum collection · user inventory')}
  ${toggle('stats','Battle stats · user battlestats')}
  ${toggle('training','Activity logs · gym, races, hunts, drugs & Museum')}
  ${toggle('cash','Cash logs · sales, purchases and faction income')}
- <p>Saving with auto-sync on starts a pull. Synced values replace today’s stats and current flower counts. Manual edits have a 15-minute hold.</p>
+ <p>Saving with auto-sync on starts a pull. Synced values replace today’s stats and selected Museum counts. Manual edits have a 15-minute hold.</p>
  <div class="line"><button class="primary">Save settings</button>${savedToken()?'<button type="button" id="forget">Forget key</button>':''}</div></form>
  <h3>Data log</h3>
  <div class="line"><button id="pull" class="primary" ${busy||!savedToken()?'disabled':''}>${busy?'Syncing…':'Log data now'}</button><button id="export">Export JSON</button></div>
@@ -25,8 +25,8 @@ function settingsView(){
  <button id="resetPosition">Reset positions</button>`;
 }
 function exportActivity(){
- const {split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,counts,updated,syncLog}=load();
- const blob=new Blob([JSON.stringify({exported:new Date(),flowers,counts,updated,split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,syncLog},null,2)],{type:'application/json'});
+ const {collection,trackers,split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,counts,updated,syncLog}=load();
+ const blob=new Blob([JSON.stringify({exported:new Date(),flowers,counts,updated,collection,trackers,split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,syncLog},null,2)],{type:'application/json'});
  const a=document.createElement('a');
  a.download='Torn-Compass-'+dayKey()+'.json';a.href=URL.createObjectURL(blob);
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
@@ -96,6 +96,7 @@ async function syncAll(reason){
  const run=async()=>{
   if(busy||dirty||token!==savedToken()||automatic&&Date.now()-GM_getValue('tc.at',0)<intervalMs)return;
   const start=Date.now(),date=dayKey(),orig=load(),tasks=orig.days[date]?.tasks||orig.templates.Training;
+  const selection=selectedSet(orig),stock=tracker(orig);
   GM_setValue('tc.at',start);
   busy=true;
   if(tab==='Settings')render();
@@ -103,7 +104,7 @@ async function syncAll(reason){
   let stop=false;
   async function pull(name,fn){
    if(stop||!opt[name]||savedToken()!==token)return;
-   if(start-(orig.hold?.[name]||0)<intervalMs){notes.push(name+' held after edit');return}
+   if(start-((name==='inventory'?stock:orig).hold?.[name]||0)<intervalMs){notes.push(name+' held after edit');return}
    try{results[name]=await fn()}
    catch(err){
     if(err.invalidKey){if(savedToken()===token)GM_setValue(secretKey,'');stop=true;notes.push('Invalid or disabled key removed')}
@@ -111,14 +112,16 @@ async function syncAll(reason){
    }
   }
   try{
-   await pull('inventory',()=>fetchFlowers(token));
+   await pull('inventory',()=>fetchInventory(token,selection));
    await pull('stats',()=>fetchStats(token));
    await pull('training',()=>syncTasks(token,date,tasks));
    await pull('cash',()=>syncCash(token,date));
    if(dayKey()!==date||(!stop&&token!==savedToken())||JSON.stringify(opt)!==JSON.stringify(prefs()))return;
    const fresh=load();
-   if(results.inventory&&fresh.updated===orig.updated){
-    fresh.counts=item.counts=results.inventory;fresh.updated=start;notes.push(Math.min(...fresh.counts)+' sets ready');
+   if(results.inventory&&selectedSet(fresh)===selection&&tracker(fresh).updated===stock.updated){
+    const target=tracker(fresh);
+    target.counts=item.counts=results.inventory;target.updated=start;item.collection=selection;
+    notes.push(collections[selection].label+' · '+setPlan(selection,target.counts,0,0).ready+' ready');
    }
    if(results.stats&&JSON.stringify(fresh.stats?.[date])===JSON.stringify(orig.stats?.[date])){
     (fresh.stats??={})[date]=item.stats=results.stats;notes.push('Stats saved');

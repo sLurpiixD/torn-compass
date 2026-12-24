@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.6.0
+// @version      0.7.0
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
@@ -43,9 +43,66 @@ function plan(counts, goal, exchanged) {
   };
 }
 
-// Counts follow the Museum rows from UAE through Mexico.
-async function fetchFlowers(key) {
-  const ids = [385, 282, 276, 277, 267, 271, 272, 264, 263, 617, 260];
+// https://wiki.torn.com/wiki/Museum and the linked item pages.
+// [Torn item ID, name, purchase location when relevant, units per exchange].
+// Preserve the original flower order for saved inventories.
+const collections={
+ flowers:{label:'Flowers',category:'Flower',points:10,items:[
+  [385,'Tribulus Omanense','UAE',1],[282,'African Violet','South Africa',1],
+  [276,'Peony','China',1],[277,'Cherry Blossom','Japan',1],[267,'Heather','UK',1],
+  [271,'Ceibo Flower','Argentina',1],[272,'Edelweiss','Switzerland',1],
+  [264,'Orchid','Hawaii',1],[263,'Crocus','Canada',1],
+  [617,'Banana Orchid','Cayman Islands',1],[260,'Dahlia','Mexico',1]
+ ]},
+ plushies:{label:'Plushies',category:'Plushie',points:10,items:[
+  [281,'Lion Plushie','South Africa',1],[384,'Camel Plushie','UAE',1],
+  [274,'Panda Plushie','China',1],[273,'Chamois Plushie','Switzerland',1],
+  [269,'Monkey Plushie','Argentina',1],[266,'Nessie Plushie','UK',1],
+  [268,'Red Fox Plushie','UK',1],[261,'Wolverine Plushie','Canada',1],
+  [618,'Stingray Plushie','Cayman Islands',1],[258,'Jaguar Plushie','Mexico',1],
+  [215,'Kitten Plushie','Torn City',1],[187,'Teddy Bear Plushie','Torn City',1],
+  [186,'Sheep Plushie','Torn City',1]
+ ]},
+ meteorite:{label:'Meteorite Fragment',category:'Artifact',points:15,items:[[1488,'Meteorite Fragment','Argentina',1]]},
+ fossil:{label:'Patagonian Fossil',category:'Artifact',points:20,items:[[1487,'Patagonian Fossil','Argentina',1]]},
+ arrowheads:{label:'Arrowheads',category:'Artifact',points:25,items:[
+  [1500,'Quartzite Point','South Africa',1],[1503,'Chalcedony Point','Argentina',1],
+  [1501,'Chert Point','UK',1],[1502,'Basalt Point','Hawaii',1],
+  [1504,'Quartz Point','Canada',1],[1499,'Obsidian Point','Mexico',1]
+ ]},
+ coins:{label:'Medieval Coins',category:'Artifact',points:100,items:[
+  [450,'Leopard Coin','',1],[451,'Florin Coin','',1],[452,'Gold Noble Coin','',1]
+ ]},
+ buddha:{label:'Vairocana Buddha',category:'Artifact',points:100,items:[[454,'Vairocana Buddha Sculpture','',1]]},
+ ganesha:{label:'Ganesha Sculpture',category:'Artifact',points:250,items:[[453,'Ganesha Sculpture','',1]]},
+ shabti:{label:'Shabti Sculpture',category:'Artifact',points:500,items:[[458,'Shabti Sculpture','',1]]},
+ scripts:{label:'Companion Scripts',category:'Artifact',points:1000,items:[
+  [455,'Companion Script : Abdullah','',1],[457,'Companion Script : Ali','',1],
+  [456,'Companion Script : Ubay','',1]
+ ]},
+ senet:{label:'Senet Game',category:'Artifact',points:2000,items:[
+  [462,'Senet Board','',1],[460,'White Senet Pawn','',5],[461,'Black Senet Pawn','',5]
+ ]},
+ amulet:{label:'Egyptian Amulet',category:'Artifact',points:10000,items:[[459,'Egyptian Amulet','',1]]}
+};
+
+function selectedSet(s){
+ return Object.hasOwn(collections,s.collection)?s.collection:'flowers';
+}
+function tracker(s,id=selectedSet(s)){
+ if(id==='flowers')return s;
+ return (s.trackers??={})[id]??={counts:collections[id].items.map(()=>0),goal:1,weeks:{}};
+}
+function setPlan(id,counts,goal,total){
+ const items=collections[id].items;
+ const units=items.map(x=>x[3]||1);
+ const p=plan(counts.map((n,i)=>Math.floor(n/units[i])),goal,total);
+ p.needed=counts.map((n,i)=>Math.max(0,p.remaining*units[i]-n));
+ return p;
+}
+async function fetchInventory(key,id){
+  const {items,category}=collections[id];
+  const ids=items.map(x=>x[0]);
   const token = String(key || '').trim();
   if (!/^[A-Za-z0-9]{16}$/.test(token)) throw new Error('Enter a 16-character Torn API key.');
   const response = await new Promise((resolve, reject) => {
@@ -53,7 +110,7 @@ async function fetchFlowers(key) {
     try {
       GM_xmlhttpRequest({
         method: 'GET',
-        url: 'https://api.torn.com/v2/user/inventory?cat=Flower&limit=100&comment=TornCompass',
+        url: 'https://api.torn.com/v2/user/inventory?cat='+encodeURIComponent(category)+'&limit=100&comment=TornCompass',
         headers: { Authorization: 'ApiKey ' + token, Accept: 'application/json' },
         anonymous: true, redirect: 'error', timeout: 15000,
         onload: resolve, ontimeout: fail, onabort: fail, onerror: fail
@@ -214,6 +271,23 @@ function makeLogRequest(token){
 }
 
 // Resolve event IDs from Torn instead of downloading unrelated personal logs.
+function museumExchange(row){
+ const count=flowerExchange(row);
+ if(count)return {collection:'flowers',count};
+ const d=row.data,title=row.details.title;
+ if(!d||d.success===false||d.success===0||/fail|cancel|refund/i.test(title)||
+   (row.details.id!==7000&&!/^museum exchange/i.test(title)))return null;
+ const clean=x=>String(x).toLowerCase().replace(/[_-]/g,' ').trim().replace(/ +sets?$/,'').replace(/s$/,'');
+ const labels=[d.set,d.set_name].filter(x=>x!==undefined).map(clean);
+ if(!labels.length||!labels.every(x=>x===labels[0]))return null;
+ const key=Object.keys(collections).find(k=>k!=='flowers'&&
+  [collections[k].label,...(collections[k].items.length===1?[collections[k].items[0][1]]:[])].some(x=>clean(x)===labels[0]));
+ const q=[d.quantity,d.sets,d.set_quantity].filter(x=>x!==undefined);
+ if(!key||!q.length||!q.every(x=>/^\d+$/.test(String(x))&&Number(x)===Number(q[0])))return null;
+ const n=Number(q[0]),base=collections[key].points;
+ if(n<1||n>1000||[d.points_received,d.points].some(x=>x!==undefined&&![base*n,Math.round(base*n*1.1),Math.round(base*1.1)*n].includes(Number(x))))return null;
+ return {collection:key,count:n};
+}
 async function syncTasks(token, day, tasks) {
   const labels = ['Train stacked energy · 400E', 'Refill and train · 150E', 'Train later · 100E'];
   if (day !== new Date().toISOString().slice(0, 10)) throw new Error('Day changed. Refresh and retry.');
@@ -245,8 +319,8 @@ async function syncTasks(token, day, tasks) {
         seen.add(row.id);
         const time=row.timestamp;
         if(isMuseum){
-          const count=flowerExchange(row);
-          if(count)exchanges.push({id:String(row.id),time,count});
+          const exchange=museumExchange(row);
+          if(exchange)exchanges.push({id:String(row.id),time,...exchange});
           else museumUnknown=true;
           continue;
         }
@@ -295,9 +369,10 @@ async function syncTasks(token, day, tasks) {
     if(candy&&trained>=400)flags.add('jump');
   }
   if(exchanges.some(x=>x.time>=start))flags.add('museum');
+  if(exchanges.some(x=>x.time>=start&&x.collection==='flowers'))flags.add('flowerExchange');
   const names=new Map([['racing','race'],['hunting','hunt'],['xanax','xanax'],['take xanax','xanax'],
     ['ecstasy','ecstasy'],['take ecstasy','ecstasy'],['morning candy jump','jump'],['candy jump','jump'],
-    ['museum exchange','museum'],['exchange flower sets','museum']]);
+    ['museum exchange','museum'],['exchange flower sets','flowerExchange']]);
   if(actions.some(a=>a.type==='xanax'&&a.time>=start+10*3600&&a.time<start+16*3600))
     flags.add('night');
   names.set('prepare the overnight xanax stack','night');
@@ -317,16 +392,20 @@ function applyActivity(s,date,result){
  const confirmed=reminders.filter(r=>result.matches(r.name)&&!current.skippedReminders?.includes(r.id)&&
    (r.where==='daily'||r.where==='south-africa'&&r.name.toLowerCase()==='hunting'||r.where==='torn'&&r.name.toLowerCase()==='racing'));
  current.checkedReminders=[...new Set([...(current.checkedReminders||[]),...confirmed.map(r=>r.id)])];
- const w=weekKey(new Date(date+'T00:00:00Z')),anchor=s.exchangeAnchor;
+ const w=weekKey(new Date(date+'T00:00:00Z'));
+ const keys=new Set(['flowers',...Object.keys(s.trackers||{}),...result.exchanges.map(x=>x.collection||'flowers')]);
+ for(const id of keys){
+ const target=id==='flowers'?s:tracker(s,id),anchor=target.exchangeAnchor;
  const base=anchor?.week===w?anchor:{after:0,total:0};
- const prior=s.museumLog?.week===w?s.museumLog.events:[];
+ const prior=target.museumLog?.week===w?target.museumLog.events:[];
  const events=new Map(prior.map(x=>[x.id,x]));
- for(const x of result.exchanges)events.set(x.id,x);
- s.museumLog={week:w,at:Date.now(),events:[...events.values()]};
- const observed=s.museumLog.events.reduce((n,x)=>n+(x.time>base.after?x.count:0),base.total);
- s.weeks[w]=Math.max(s.weeks[w]||0,observed);
+ for(const x of result.exchanges)if((x.collection||'flowers')===id)events.set(x.id,x);
+ target.museumLog={week:w,at:Date.now(),events:[...events.values()]};
+ const observed=target.museumLog.events.reduce((n,x)=>n+(x.time>base.after?x.count:0),base.total);
+ target.weeks[w]=Math.max(target.weeks[w]||0,observed);
+ }
  const matched=[...new Set([...found,...confirmed.map(r=>r.name)])];
- const note=[result.note,matched.length?'Matched '+matched.join(', ')+'.':'',result.exchanges.length?s.weeks[w]+' flower sets this week.':''].filter(Boolean).join(' ');
+ const note=[result.note,matched.length?'Matched '+matched.join(', ')+'.':'',result.exchanges.length?result.exchanges.length+' Museum events verified.':''].filter(Boolean).join(' ');
  current.activityNote=note;
  return {matched,note};
 }
@@ -570,11 +649,11 @@ function settingsView(){
  <p>${savedToken()?'Key saved. Leave blank to keep it.':'No key saved. Manual tracking is available.'} Activity logs require full access. For other features use a limited key with the selections below. Stored in Tampermonkey on this profile, outside the export. Requests go only to api.torn.com.</p>
  <form id="preferences"><input aria-label="API key" type="password" name="token" placeholder="${savedToken()?'Replace saved key':'16-character API key'}" autocomplete="off" maxlength="64" style="width:100%">
  ${toggle('auto','Auto-sync every 15 minutes while Torn is visible')}
- ${toggle('inventory','Flowers · user inventory')}
+ ${toggle('inventory','Selected Museum collection · user inventory')}
  ${toggle('stats','Battle stats · user battlestats')}
  ${toggle('training','Activity logs · gym, races, hunts, drugs & Museum')}
  ${toggle('cash','Cash logs · sales, purchases and faction income')}
- <p>Saving with auto-sync on starts a pull. Synced values replace today’s stats and current flower counts. Manual edits have a 15-minute hold.</p>
+ <p>Saving with auto-sync on starts a pull. Synced values replace today’s stats and selected Museum counts. Manual edits have a 15-minute hold.</p>
  <div class="line"><button class="primary">Save settings</button>${savedToken()?'<button type="button" id="forget">Forget key</button>':''}</div></form>
  <h3>Data log</h3>
  <div class="line"><button id="pull" class="primary" ${busy||!savedToken()?'disabled':''}>${busy?'Syncing…':'Log data now'}</button><button id="export">Export JSON</button></div>
@@ -584,8 +663,8 @@ function settingsView(){
  <button id="resetPosition">Reset positions</button>`;
 }
 function exportActivity(){
- const {split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,counts,updated,syncLog}=load();
- const blob=new Blob([JSON.stringify({exported:new Date(),flowers,counts,updated,split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,syncLog},null,2)],{type:'application/json'});
+ const {collection,trackers,split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,counts,updated,syncLog}=load();
+ const blob=new Blob([JSON.stringify({exported:new Date(),flowers,counts,updated,collection,trackers,split,reminders,stats,ledger,cashReview,cashIgnored,cashStatus,museumLog,exchangeAnchor,days,weeks,goal,target,syncLog},null,2)],{type:'application/json'});
  const a=document.createElement('a');
  a.download='Torn-Compass-'+dayKey()+'.json';a.href=URL.createObjectURL(blob);
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
@@ -655,6 +734,7 @@ async function syncAll(reason){
  const run=async()=>{
   if(busy||dirty||token!==savedToken()||automatic&&Date.now()-GM_getValue('tc.at',0)<intervalMs)return;
   const start=Date.now(),date=dayKey(),orig=load(),tasks=orig.days[date]?.tasks||orig.templates.Training;
+  const selection=selectedSet(orig),stock=tracker(orig);
   GM_setValue('tc.at',start);
   busy=true;
   if(tab==='Settings')render();
@@ -662,7 +742,7 @@ async function syncAll(reason){
   let stop=false;
   async function pull(name,fn){
    if(stop||!opt[name]||savedToken()!==token)return;
-   if(start-(orig.hold?.[name]||0)<intervalMs){notes.push(name+' held after edit');return}
+   if(start-((name==='inventory'?stock:orig).hold?.[name]||0)<intervalMs){notes.push(name+' held after edit');return}
    try{results[name]=await fn()}
    catch(err){
     if(err.invalidKey){if(savedToken()===token)GM_setValue(secretKey,'');stop=true;notes.push('Invalid or disabled key removed')}
@@ -670,14 +750,16 @@ async function syncAll(reason){
    }
   }
   try{
-   await pull('inventory',()=>fetchFlowers(token));
+   await pull('inventory',()=>fetchInventory(token,selection));
    await pull('stats',()=>fetchStats(token));
    await pull('training',()=>syncTasks(token,date,tasks));
    await pull('cash',()=>syncCash(token,date));
    if(dayKey()!==date||(!stop&&token!==savedToken())||JSON.stringify(opt)!==JSON.stringify(prefs()))return;
    const fresh=load();
-   if(results.inventory&&fresh.updated===orig.updated){
-    fresh.counts=item.counts=results.inventory;fresh.updated=start;notes.push(Math.min(...fresh.counts)+' sets ready');
+   if(results.inventory&&selectedSet(fresh)===selection&&tracker(fresh).updated===stock.updated){
+    const target=tracker(fresh);
+    target.counts=item.counts=results.inventory;target.updated=start;item.collection=selection;
+    notes.push(collections[selection].label+' · '+setPlan(selection,target.counts,0,0).ready+' ready');
    }
    if(results.stats&&JSON.stringify(fresh.stats?.[date])===JSON.stringify(orig.stats?.[date])){
     (fresh.stats??={})[date]=item.stats=results.stats;notes.push('Stats saved');
@@ -702,12 +784,7 @@ async function syncAll(reason){
  else await run();
 }
 
-const flowers = [
- ['UAE','Tribulus Omanense'],['South Africa','African Violet'],['China','Peony'],
- ['Japan','Cherry Blossom'],['UK','Heather'],['Argentina','Ceibo Flower'],
- ['Switzerland','Edelweiss'],['Hawaii','Orchid'],['Canada','Crocus'],
- ['Cayman Islands','Banana Orchid'],['Mexico','Dahlia']
-];
+const flowers=collections.flowers.items.map(([id,name,place])=>[place,name]);
 const base = ['Check the 24h candy window','Morning candy jump','Train stacked energy · 400E',
  'Refill and train · 150E','Use natural nerve','Train later · 100E','Check education','Prepare the overnight Xanax stack'];
 const routines = {Training:base, Cans:['Check booster time before the next jump','Use planned cans',...base.slice(2)],
@@ -763,7 +840,7 @@ footer{max-height:5.5em;overflow:auto}
 </style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.6.0</small><button id="close" aria-label="Close">×</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.7.0</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
@@ -774,6 +851,7 @@ function read(){
  day=dayKey(now); week=weekKey(now);
  record=state.days[day]??={mode:'Training',done:[],tasks:[...state.templates.Training]};
  state.weeks[week]??=0;
+ tracker(state).weeks[week]??=0;
 }
 function alive(){
  if(day!==dayKey(new Date()) || state.rev!==load().rev){
@@ -790,11 +868,14 @@ function save(note=""){
 const meter=(a,b)=>`<progress value="${Math.min(a,b)}" max="${b||1}"></progress>`;
 const num=(name,value,min=0,max=99999999)=>`<input type="number" aria-label="${name}" name="${name}" required min="${min}" max="${max}" value="${value}" inputmode="numeric">`;
 function route(p){
- const i=[1,0,2,3,6,5,4,7,8,9,10].find(j=>p.needed[j])??-1;
- return !state.updated?'Enter your flower counts to plan a trip.':
- i>=0?`Fly to ${flowers[i][0]} · ${p.needed[i]} more ${flowers[i][1]} needed`:
- p.remaining?`Ready to exchange ${p.remaining} sets this week`:
- `Goal met · Stock up on ${flowers[state.counts.indexOf(p.ready)][1]}`;
+ const id=selectedSet(state),t=tracker(state),items=collections[id].items;
+ if(!t.updated&&!(tab==='Museum'&&preview))return 'Refresh inventory or enter counts to plan your collection.';
+ const i=id==='flowers'?[1,0,2,3,6,5,4,7,8,9,10].find(j=>p.needed[j])??-1:p.next;
+ if(i>=0){
+  const [,name,place]=items[i];
+  return (place&&place!=='Torn City'?'Fly to '+place+' · ':'')+p.needed[i]+' more '+name+' needed';
+ }
+ return p.remaining?'Ready to exchange '+p.remaining+' this week':'Weekly goal met';
 }
 const places=[['daily','Every day'],['torn','Torn City'],['south-africa','South Africa'],['uae','UAE'],['china','China'],['japan','Japan'],['uk','UK'],['argentina','Argentina'],['switzerland','Switzerland'],['hawaii','Hawaii'],['canada','Canada'],['cayman-islands','Cayman Islands'],['mexico','Mexico']];
 function locationCode(){
@@ -824,7 +905,7 @@ function today(p){
  const {mode,tasks,done}=record;
  return `<div class="line"><select aria-label="Daily routine">${Object.keys(routines).map(m=>`<option ${m===mode?'selected':''}>${m}</option>`).join('')}</select>
  <b>${done.length} / ${tasks.length} tasks</b></div>${meter(done.length,tasks.length)}
- <button class="call" data-tab="Museum"><small>FLOWER RUN　↗</small>${route(p)}</button>
+ <button class="call" data-tab="Museum"><small>${esc(collections[selectedSet(state)].label)}　↗</small>${route(p)}</button>
  ${editing?`<form id="edit"><p>One task per line. Saves this routine for today and future use.</p><textarea required maxlength="2000" rows="9">${esc(tasks.join('\n'))}</textarea><div class="line"><button class="primary">Save routine</button><button type="button" id="cancel">Cancel</button></div></form>`:
  tasks.map((t,i)=>`<label class="task"><input type="checkbox" data-i="${i}" ${done.includes(t)?'checked':''}><span>${esc(t)}</span></label>`).join('')+
  '<button id="customize">Edit routine</button>'}
@@ -833,34 +914,39 @@ function today(p){
  ${record.activityNote?'<p>'+esc(record.activityNote)+'</p>':''}<p> Each new day starts with Training.</p>`;
 }
 function museum(p){
- const n=state.weeks[week];
- return `<div class="line"><strong>${n} / ${state.goal} sets</strong><small>WEEK OF ${week}</small></div>${meter(n,state.goal)}
- <div class="line stats">${[['Ready',p.ready],['Still to collect',p.missing],['Surplus',p.surplus]].map(([label,v])=>`<div><strong>${state.updated?v:'—'}</strong>${label}</div>`).join('')}</div>
- <div class="call"><small>LONG TRIPS FIRST</small>${route(p)}</div>
- <p>${prefs().auto&&prefs().training&&savedToken()?'Flower exchanges sync automatically every 15 minutes while Torn is visible.':'Enable auto-sync and Activity logs in Settings for automatic exchanges.'} No manual log needed for recognized exchanges.</p>
- ${state.museumLog?.week===week?`<p>Last exchange check: ${esc(new Date(state.museumLog.at).toLocaleString())}<br>${state.museumLog.events.length} recognized flower exchange events this week.</p>`:''}
+ const id=selectedSet(state),t=tracker(state),{label,items,points}=collections[id],n=t.weeks[week];
+ const keyField=savedToken()?'':'<input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key" style="width:100%">';
+
+ return `<form id="refresh">
+ <label class="line">Collection <select id="collection" aria-label="Museum collection" style="max-width:70%" ${busy?'disabled':''}>${Object.entries(collections).map(([k,c])=>`<option value="${k}" ${k===id?'selected':''}>${esc(c.label)}</option>`).join('')}</select></label>
+ ${keyField}<div class="line"><button class="primary" ${busy?'disabled':''}>${busy?'Checking…':'Refresh inventory'}</button><small>${t.updated?'Updated '+new Date(t.updated).toLocaleString():'No counts saved'}</small></div></form>
+ <p role="status">${esc(message||'Torn may cache inventory after a purchase or exchange.')}</p>
+ <div class="line"><strong>${n} / ${t.goal} ${items.length===1?'items':'sets'}</strong><small>WEEK OF ${week}</small></div>${meter(n,t.goal)}
+ <div class="line stats">${[['Ready',p.ready],['Still to collect',p.missing],['Surplus',p.surplus]].map(([label,v])=>`<div><strong>${t.updated||preview?v:'—'}</strong>${label}</div>`).join('')}</div>
+ <div class="call"><small>${points} BASE POINTS PER EXCHANGE</small>${route(p)}</div>
+ <p>${prefs().auto&&prefs().training&&savedToken()?'Recognized exchanges sync automatically every 15 minutes while Torn is visible.':'Enable auto-sync and Activity logs in Settings for automatic exchanges.'} No manual log needed for recognized exchanges.</p>
+ ${t.museumLog?.week===week?`<p>Last exchange check: ${esc(new Date(t.museumLog.at).toLocaleString())}<br>${t.museumLog.events.length} recognized ${id==='flowers'?'flower':esc(label)} exchange events this week.</p>`:''}
  <form id="pullTasks" class="line">${savedToken()?'<small>Using saved key</small>':'<input type="password" required autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading...':'Sync exchange logs'}</button></form>
  <details><summary>Weekly goal &amp; exchange total</summary>
- <form id="goal"><label class="line">Weekly goal ${num('goal',state.goal,1)}</label><label class="line">Already exchanged ${num('total',n)}</label>
+ <form id="goal"><label class="line">Weekly goal ${num('goal',t.goal,1)}</label><label class="line">Already exchanged ${num('total',n)}</label>
  <p>Correct the weekly total here. This leaves inventory unchanged.</p><button>Save totals</button></form></details>
- ${!preview&&state.updated&&p.ready?`<details><summary>Manually log a missing exchange</summary><form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>Manual fallback only. Use once before syncing any unrecorded exchange. Subtracts one of each flower per set.</p></form></details>`:''}
- <details ${preview||busy||message?'open':''}><summary>Sync from Torn API</summary>
+ ${!preview&&t.updated&&p.ready?`<details><summary>Manually log a missing exchange</summary><form id="log"><div class="line">${num('sets',Math.min(p.ready,p.remaining||1),1,p.ready)}<button>Log exchange</button></div><p>Manual fallback only. Use once before syncing any unrecorded exchange. Subtracts the required items from saved counts.</p></form></details>`:''}
+ <details ${preview?'open':''}><summary>Preview inventory before applying</summary>
  <p>Optional. Use a key with user inventory access. Uses the saved key if available. Cached counts may lag behind purchases or exchanges.</p>
  <form id="sync" class="line">${savedToken()?'<small>Using saved key</small>':'<input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':'Preview'}</button></form></details>
- <p role="status">${esc(message|| (state.updated?'Last edit · '+new Date(state.updated).toLocaleString():'Enter all 11 counts or sync above.'))}</p>
- <form id="stock"><div class="flower"><small>FLOWER / COUNTRY</small><small>${preview?'API':'OWNED'}</small><small>NEED</small></div>
- ${flowers.map(([place,f],i)=>`<label class="flower"><span>${f}<small>${place}</small></span>${num('f'+i,(preview||state.counts)[i])}<b>${p.needed[i]||'✓'}</b></label>`).join('')}
+ <form id="stock"><div class="flower"><small>ITEM</small><small>${preview?'API':'OWNED'}</small><small>NEED</small></div>
+ ${items.map(([,f,place,qty=1],i)=>`<label class="flower"><span>${esc(f)}<small>${esc(place||'')}${qty>1?' × '+qty+' per set':''}</small></span>${num('f'+i,(preview||t.counts)[i])}<b>${p.needed[i]||'✓'}</b></label>`).join('')}
  <div class="line"><button class="primary">${preview?'Apply API counts':'Save counts'}</button>${preview?'<button type="button" id="cancel">Discard</button>':''}</div></form>`;
 }
 function history(){
  return '<h3>Daily checklists</h3>'+Object.entries(state.days).sort().reverse().slice(0,14).map(([d,r])=>`<div class="line"><span>${d} · ${r.mode}</span><b>${r.done.length} / ${r.tasks.length}</b></div>${meter(r.done.length,r.tasks.length)}`).join('')+
- '<h3>Weekly exchanges</h3>'+Object.entries(state.weeks).sort().reverse().slice(0,12).map(([w,v])=>`<div class="line"><span>${w}</span><b>${v} sets</b></div>`).join('')+'<p>Only recorded days and weeks appear. Data stays in this userscript on this browser.</p>';
+ '<h3>'+esc(collections[selectedSet(state)].label)+' · Weekly exchanges</h3>'+Object.entries(tracker(state).weeks).sort().reverse().slice(0,12).map(([w,v])=>`<div class="line"><span>${w}</span><b>${v} sets</b></div>`).join('')+'<p>Only recorded days and weeks appear. Data stays in this userscript on this browser.</p>';
 }
 function render(){
  dirty=false;
  read();
  root.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
- const p=plan((tab==='Museum'&&preview)||state.counts,state.goal,state.weeks[week]);
+ const t=tracker(state),p=setPlan(selectedSet(state),(tab==='Museum'&&preview)||t.counts,t.goal,t.weeks[week]);
  $('main').innerHTML=tab==='Settings'?settingsView():tab==='Today'?syncView(false)+today(p)+linksView():tab==='Museum'?museum(p):tab==='Cash'?financeView(state,day,week):syncView(true)+statsView(state,day,preview)+history();
  $('footer').textContent=message&&tab!=='Museum'?message:day+' TCT · Resets 00:00 UTC · Week starts Monday';
 }
@@ -905,6 +991,10 @@ root.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')show
 root.addEventListener('change',e=>{
  const x=e.target;
  if(!alive())return;
+ if(x.id==='collection'){
+  if(busy||!Object.hasOwn(collections,x.value))return render();
+  state.collection=x.value;save();return;
+ }
  if(x.matches('[data-reminder]')){
   const ids=new Set(record.checkedReminders||[]);
   if(x.checked)ids.add(x.dataset.reminder);else ids.delete(x.dataset.reminder);
@@ -921,12 +1011,13 @@ root.addEventListener('change',e=>{
   record.done=x.checked?[...record.done,t]:record.done.filter(s=>s!==t);save();
  }else if(x.closest('#stock')){
   const fields=[...root.querySelectorAll('#stock input')];
-  fields.forEach(f=>f.parentNode.querySelector('b').textContent=Math.max(0,state.goal-state.weeks[week]-Number(f.value))||'✓');
+  fields.forEach(f=>f.parentNode.querySelector('b').textContent=Math.max(0,(tracker(state).goal-tracker(state).weeks[week])*(collections[selectedSet(state)].items[fields.indexOf(f)][3]||1)-Number(f.value))||'✓');
  }
 });
 root.addEventListener('submit',async e=>{
  e.preventDefault();if(e.target.id!=='preferences'&&!alive())return;
  const f=e.target,v=k=>Number(f.elements.namedItem(k).value);
+ const selection=selectedSet(state),t=tracker(state),items=collections[selection].items;
  switch(f.id){
  case 'split':{
   const shares=[0,1,2,3].map(i=>v('share'+i));
@@ -984,21 +1075,27 @@ root.addEventListener('submit',async e=>{
   record.tasks=state.templates[record.mode]=tasks;record.done=record.done.filter(t=>tasks.includes(t));break;
  }
  case 'goal':
-  state.goal=v('goal');
-  if(v('total')!==state.weeks[week]){
-   state.weeks[week]=v('total');
-   state.exchangeAnchor={week,after:Math.floor(Date.now()/1000),total:v('total')};
+  t.goal=v('goal');
+  if(v('total')!==t.weeks[week]){
+   t.weeks[week]=v('total');
+   t.exchangeAnchor={week,after:Math.floor(Date.now()/1000),total:v('total')};
   }
   break;
- case 'log':(state.hold??={}).inventory=Date.now();state.weeks[week]+=v('sets');state.exchangeAnchor={week,after:Math.floor(Date.now()/1000),total:state.weeks[week]};state.counts=state.counts.map(n=>n-v('sets'));state.updated=Date.now();break;
- case 'stock':(state.hold??={}).inventory=Date.now();state.counts=flowers.map((_,i)=>v('f'+i));state.updated=Date.now();break;
+ case 'log':(t.hold??={}).inventory=Date.now();t.weeks[week]+=v('sets');t.exchangeAnchor={week,after:Math.floor(Date.now()/1000),total:t.weeks[week]};t.counts=t.counts.map((n,i)=>n-v('sets')*(items[i][3]||1));t.updated=Date.now();break;
+ case 'stock':(t.hold??={}).inventory=Date.now();t.counts=items.map((_,i)=>v('f'+i));t.updated=Date.now();break;
+ case 'refresh':
  case 'sync':{
   if(busy)return;
-  const token=f.querySelector('input')?.value.trim()||savedToken(),rev=state.rev;
+  const token=f.querySelector('input')?.value.trim()||savedToken(),rev=state.rev,requestDay=day;
   busy=true;preview=null;message='';render();
   try{
-   const values=await fetchFlowers(token);
-   if(rev===load().rev&&tab==='Museum'){preview=values;message='Preview only. Review all counts below before applying.'}
+   const values=await fetchInventory(token,selection);
+   if(rev===load().rev&&selection===selectedSet(state)&&tab==='Museum'&&requestDay===dayKey()&&!dirty){
+    if(f.id==='refresh'){
+     const fresh=tracker(state,selection);fresh.counts=values;fresh.updated=Date.now();if(fresh.hold)delete fresh.hold.inventory;
+     save(collections[selection].label+' refreshed. Torn may cache recent changes.');return;
+    }
+    preview=values;message='Preview only. Review all counts below before applying.'}
    else message='Saved data or tab changed. Preview again.';
   }catch(err){message='Sync failed. Check the key, permission and connection. Saved counts unchanged.'}
   finally{busy=false;render()}

@@ -1,6 +1,20 @@
-// Counts follow the Museum rows from UAE through Mexico.
-async function fetchFlowers(key) {
-  const ids = [385, 282, 276, 277, 267, 271, 272, 264, 263, 617, 260];
+function selectedSet(s){
+ return Object.hasOwn(collections,s.collection)?s.collection:'flowers';
+}
+function tracker(s,id=selectedSet(s)){
+ if(id==='flowers')return s;
+ return (s.trackers??={})[id]??={counts:collections[id].items.map(()=>0),goal:1,weeks:{}};
+}
+function setPlan(id,counts,goal,total){
+ const items=collections[id].items;
+ const units=items.map(x=>x[3]||1);
+ const p=plan(counts.map((n,i)=>Math.floor(n/units[i])),goal,total);
+ p.needed=counts.map((n,i)=>Math.max(0,p.remaining*units[i]-n));
+ return p;
+}
+async function fetchInventory(key,id){
+  const {items,category}=collections[id];
+  const ids=items.map(x=>x[0]);
   const token = String(key || '').trim();
   if (!/^[A-Za-z0-9]{16}$/.test(token)) throw new Error('Enter a 16-character Torn API key.');
   const response = await new Promise((resolve, reject) => {
@@ -8,7 +22,7 @@ async function fetchFlowers(key) {
     try {
       GM_xmlhttpRequest({
         method: 'GET',
-        url: 'https://api.torn.com/v2/user/inventory?cat=Flower&limit=100&comment=TornCompass',
+        url: 'https://api.torn.com/v2/user/inventory?cat='+encodeURIComponent(category)+'&limit=100&comment=TornCompass',
         headers: { Authorization: 'ApiKey ' + token, Accept: 'application/json' },
         anonymous: true, redirect: 'error', timeout: 15000,
         onload: resolve, ontimeout: fail, onabort: fail, onerror: fail
