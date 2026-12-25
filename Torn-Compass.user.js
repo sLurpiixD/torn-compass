@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.7.1
+// @version      0.8.0
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
@@ -840,7 +840,7 @@ footer{max-height:5.5em;overflow:auto}
 </style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.7.1</small><button id="close" aria-label="Close">×</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.8.0</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
@@ -867,10 +867,31 @@ function save(note=""){
 }
 const meter=(a,b)=>`<progress value="${Math.min(a,b)}" max="${b||1}"></progress>`;
 const num=(name,value)=>`<input type="text" autocomplete="off" spellcheck="false" maxlength="40" aria-label="${name}" name="${name}" required value="${value}" style="width:${name==='amount'?155:name.startsWith('s')&&name!=='sets'?145:80}px;padding:6px" title="Use k, m, b or t for whole amounts">`;
+// torn-knowledge/data/travel.json · https://wiki.torn.com/wiki/Travel · 2026-12-16
+const flights = {"Mexico":[24,17],"Cayman Islands":[33,23],"Canada":[39,27],"Hawaii":[127,89],"UK":[151,106],"Argentina":[158,111],"Switzerland":[166,116],"Japan":[213,149],"China":[229,160],"UAE":[257,180],"South Africa":[282,197]};
+function shoppingList(id,p){
+ const grouped = new Map();
+ collections[id].items.forEach(([,name,place],i)=>{
+  if(!p.needed[i]||!Object.hasOwn(flights,place))return;
+  if(!grouped.has(place))grouped.set(place,{place,times:flights[place],items:[]});
+  grouped.get(place).items.push({name,count:p.needed[i],index:i});
+ });
+ return [...grouped.values()].sort((a,b)=>b.times[0]-a.times[0]);
+}
+function tripPlan(id,p,points){
+ if(!tracker(state).updated&&!preview)return '';
+ const ready=BigInt(Math.min(p.remaining,p.ready))*BigInt(points);
+ const routes=shoppingList(id,p);
+ return `<p>${preview?'Preview · ':''}${ready.toLocaleString('en-US')} base points ready toward this week’s remaining goal.</p>
+ ${routes.length?`<details><summary>Shopping list · ${routes.length} destinations, farthest first</summary>
+ <small>Standard / airstrip round trip, one visit each. Check stock and carrying capacity before flying.</small>
+ ${routes.map(({place,times,items})=>`<p><strong>${esc(place)}</strong> · ${times.map(n=>Math.floor(2*n/60)+'h '+2*n%60+'m').join(' / ')}<br>${items.map(x=>x.count+' × '+esc(x.name)).join('<br>')}</p>`).join('')}
+ </details>`:''}`;
+}
 function route(p){
  const id=selectedSet(state),t=tracker(state),items=collections[id].items;
  if(!t.updated&&!(tab==='Museum'&&preview))return 'Refresh inventory or enter counts to plan your collection.';
- const i=id==='flowers'?[1,0,2,3,6,5,4,7,8,9,10].find(j=>p.needed[j])??-1:p.next;
+ const i=shoppingList(id,p)[0]?.items[0].index??p.next;
  if(i>=0){
   const [,name,place]=items[i];
   return (place&&place!=='Torn City'?'Fly to '+place+' · ':'')+p.needed[i]+' more '+name+' needed';
@@ -924,6 +945,7 @@ function museum(p){
  <div class="line"><strong>${n} / ${t.goal} ${items.length===1?'items':'sets'}</strong><small>WEEK OF ${week}</small></div>${meter(n,t.goal)}
  <div class="line stats">${[['Ready',p.ready],['Still to collect',p.missing],['Surplus',p.surplus]].map(([label,v])=>`<div><strong>${t.updated||preview?v:'—'}</strong>${label}</div>`).join('')}</div>
  <div class="call"><small>${points} BASE POINTS PER EXCHANGE</small>${route(p)}</div>
+ ${tripPlan(id,p,points)}
  <p>${prefs().auto&&prefs().training&&savedToken()?'Recognized exchanges sync automatically every 15 minutes while Torn is visible.':'Enable auto-sync and Activity logs in Settings for automatic exchanges.'} No manual log needed for recognized exchanges.</p>
  ${t.museumLog?.week===week?`<p>Last exchange check: ${esc(new Date(t.museumLog.at).toLocaleString())}<br>${t.museumLog.events.length} recognized ${id==='flowers'?'flower':esc(label)} exchange events this week.</p>`:''}
  <form id="pullTasks" class="line">${savedToken()?'<small>Using saved key</small>':'<input type="password" required autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading...':'Sync exchange logs'}</button></form>

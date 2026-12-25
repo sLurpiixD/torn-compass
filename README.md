@@ -1,6 +1,6 @@
 # Torn Compass
 
-[Install v0.7.1 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
+[Install v0.8.0 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
 
 Track a daily routine, plan Museum collections, and compare training costs with actual income. Compass only reads data and records your choices. All game actions stay manual.
 
@@ -57,6 +57,12 @@ Enable user inventory, user battlestats, user log, torn logtypes and torn items 
 - Exact matches to manual entries (same date, amount and compatible category) are linked by log ID instead of duplicated. If the category and date match but the amounts differ, review the possible overlap in Cash and choose Add or Skip. Skipped and removed IDs are retained so repeated syncs don't restore them.
 - Point refills, Museum exchanges, free faction items and using already-purchased consumables do not create new cash charges. Actual point purchases are counted separately from refills.
 - Auto-sync requires a saved Full Access key for the personal logs, and a visible Torn tab. With auto-sync off, run Sync cash now or Log data now manually.
+
+## Weekly travel plan
+
+Museum groups outstanding purchases by destination, longest flights first. Standard and private airstrip times cover one round trip each, excluding shopping time, boosts, stock delays and extra trips for capacity. Domestic items remain in the inventory table. The points estimate counts only complete exchanges still needed for your weekly goal, before bonuses.
+
+The offline travel table uses [Torn Wiki travel facts](https://wiki.torn.com/wiki/Travel) from the [December 16, 2026 snapshot](https://github.com/Verified-Madgod/torn-wiki) via torn-knowledge. Run `node build.cjs ../torn-knowledge/data/travel.json` to refresh the local copy and rebuild. Review changes and rerun tests before releasing.
 
 ## Development
 

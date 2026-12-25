@@ -1,0 +1,94 @@
+{
+  "source": "https://wiki.torn.com/wiki/Travel",
+  "saved": "2026-12-16",
+  "destinations": [
+    {
+      "name": "Mexico",
+      "standardMinutes": 24,
+      "airstripMinutes": 17,
+      "wltMinutes": 12,
+      "businessMinutes": 7,
+      "cost": 6500
+    },
+    {
+      "name": "Cayman Islands",
+      "standardMinutes": 33,
+      "airstripMinutes": 23,
+      "wltMinutes": 17,
+      "businessMinutes": 10,
+      "cost": 10000
+    },
+    {
+      "name": "Canada",
+      "standardMinutes": 39,
+      "airstripMinutes": 27,
+      "wltMinutes": 19,
+      "businessMinutes": 12,
+      "cost": 9000
+    },
+    {
+      "name": "Hawaii",
+      "standardMinutes": 127,
+      "airstripMinutes": 89,
+      "wltMinutes": 63,
+      "businessMinutes": 38,
+      "cost": 11000
+    },
+    {
+      "name": "United Kingdom",
+      "standardMinutes": 151,
+      "airstripMinutes": 106,
+      "wltMinutes": 75,
+      "businessMinutes": 45,
+      "cost": 18000
+    },
+    {
+      "name": "Argentina",
+      "standardMinutes": 158,
+      "airstripMinutes": 111,
+      "wltMinutes": 79,
+      "businessMinutes": 47,
+      "cost": 21000
+    },
+    {
+      "name": "Switzerland",
+      "standardMinutes": 166,
+      "airstripMinutes": 116,
+      "wltMinutes": 83,
+      "businessMinutes": 50,
+      "cost": 27000
+    },
+    {
+      "name": "Japan",
+      "standardMinutes": 213,
+      "airstripMinutes": 149,
+      "wltMinutes": 107,
+      "businessMinutes": 64,
+      "cost": 32000
+    },
+    {
+      "name": "China",
+      "standardMinutes": 229,
+      "airstripMinutes": 160,
+      "wltMinutes": 114,
+      "businessMinutes": 69,
+      "cost": 35000
+    },
+    {
+      "name": "United Arab Emirates",
+      "standardMinutes": 257,
+      "airstripMinutes": 180,
+      "wltMinutes": 128,
+      "businessMinutes": 77,
+      "cost": 32000
+    },
+    {
+      "name": "South Africa",
+      "standardMinutes": 282,
+      "airstripMinutes": 197,
+      "wltMinutes": 141,
+      "businessMinutes": 85,
+      "cost": 40000
+    }
+  ]
+}
