@@ -42,7 +42,10 @@ const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elemen
  dataset.country='japan';click('','Today');assert.doesNotMatch(html(),/data-reminder="hunt"/);
  click('customize');nodes.textarea={value:'A <img> task'};await submit('edit');assert.match(html(),/A &lt;img&gt; task/);
  click('', 'Museum');await submit('stock',Object.fromEntries(Array.from({length:11},(_,i)=>['f'+i,i===2?10:25])));
- assert.match(html(),/Fly to China/);await submit('log',{sets:5});assert.equal(saved.counts[2],5);
+ assert.match(html(),/Fly to China/);
+ assert.match(html(),/100 base points ready/);
+ assert.match(html(),/7h 38m \/ 5h 20m/);
+ assert.match(html(),/11 × Peony/);await submit('log',{sets:5});assert.equal(saved.counts[2],5);
  await submit('sync');assert.match(html(),/value="23"/);assert.equal(saved.counts[2],5);click('cancel');
  click('','Progress');assert.match(html(),/5 sets/);assert(!JSON.stringify(saved).includes('0123456789abcdef'));
  const date=new Date().toISOString().slice(0,10);
@@ -120,10 +123,14 @@ const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elemen
  inventoryFixture={inventory:{items:[{id:281,amount:9},{id:281,amount:50,faction_owned:true}]}};
  await submit('refresh');assert.equal(saved.trackers.plushies.counts[0],9);assert.match(calls.at(-1),/cat=Plushie/);
  await submit('goal',{goal:6,total:3});
+ assert.match(html(),/Fly to UAE/);
+ assert.match(html(),/3 × Nessie Plushie<br>3 × Red Fox Plushie/);
+ assert.doesNotMatch(html(),/× Kitten Plushie/);
  inventoryFixture={inventory:{items:[]},_metadata:{links:{next:'more'}}};
  await submit('refresh');assert.equal(saved.trackers.plushies.counts[0],9);assert.match(html(),/Saved counts unchanged/);
  choose('senet');await submit('stock',{f0:3,f1:9,f2:10});await submit('goal',{goal:2,total:0});
  assert.match(html(),/1 more White Senet Pawn/);
+ assert.doesNotMatch(html(),/Shopping list/);
  await submit('log',{sets:1});assert.deepEqual(saved.trackers.senet.counts,[2,4,5]);
  choose('flowers');assert.deepEqual(saved.weeks,previous);assert.equal(saved.goal,21);assert.equal(saved.counts[2],23);
  choose('plushies');assert.equal(saved.trackers.plushies.goal,6);
