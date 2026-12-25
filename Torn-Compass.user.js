@@ -867,7 +867,7 @@ function save(note=""){
 }
 const meter=(a,b)=>`<progress value="${Math.min(a,b)}" max="${b||1}"></progress>`;
 const num=(name,value)=>`<input type="text" autocomplete="off" spellcheck="false" maxlength="40" aria-label="${name}" name="${name}" required value="${value}" style="width:${name==='amount'?155:name.startsWith('s')&&name!=='sets'?145:80}px;padding:6px" title="Use k, m, b or t for whole amounts">`;
-// torn-knowledge/data/travel.json � https://wiki.torn.com/wiki/Travel � 2026-12-16
+// torn-knowledge/data/travel.json · https://wiki.torn.com/wiki/Travel · 2026-12-16
 const flights = {"Mexico":[24,17],"Cayman Islands":[33,23],"Canada":[39,27],"Hawaii":[127,89],"UK":[151,106],"Argentina":[158,111],"Switzerland":[166,116],"Japan":[213,149],"China":[229,160],"UAE":[257,180],"South Africa":[282,197]};
 function shoppingList(id,p){
  const grouped = new Map();
