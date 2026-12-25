@@ -30,6 +30,8 @@ vm.runInNewContext(fs.readFileSync('Torn-Compass.user.js','utf8'),{
 const click=(id,tab)=>events.click({target:{closest:()=>({id,dataset:{tab}})}}),html=()=>nodes.main.innerHTML;
 const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elements:{namedItem:k=>({value:values[k],checked:!!values[k]})},querySelector:()=>({value:'0123456789abcdef'})}});
 (async()=>{
+ const version=fs.readFileSync('Torn-Compass.user.js','utf8').match(/@version +([0-9.]+)/)[1];
+ assert(root.innerHTML.includes('<small>v'+version+'</small>'),'Panel and userscript versions must agree');
  click('launch');assert.match(html(),/400E/);
  events.change({target:{matches:x=>x==='[data-i]',dataset:{i:0},checked:true}});assert.match(html(),/1 \/ 8 tasks/);
  assert.match(html(),/data-reminder="race"/);assert.doesNotMatch(html(),/data-reminder="hunt"/);
