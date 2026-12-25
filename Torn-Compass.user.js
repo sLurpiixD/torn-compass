@@ -184,7 +184,7 @@ function financeView(state,day,week){
 function syncView(stats){
  return `<details><summary>${stats?'Import battle stats':'Check activity logs'}</summary>
  <p>Optional. Requires ${stats?'user battlestats':'full access to user log and torn logtypes'}. Configure your saved key in Settings. ${stats?'Review before saving.':'Checks gym sessions, Racing, Hunting, candy jumps, drug use and flower exchanges. Review any checked boxes.'}</p>
- <form class="line" id="${stats?'pullStats':'pullTasks'}">${savedToken()?'<small>Using saved key</small>':'<input type="password" autocomplete="off" required placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading.':stats?'Preview':'Check logs'}</button></form></details>`;
+ <form class="line" id="${stats?'pullStats':'pullTasks'}">${savedToken()?'<small>Using saved key</small>':'<input type="password" autocomplete="off" required placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':stats?'Preview':'Check logs'}</button></form></details>`;
 }
 
 
@@ -290,7 +290,7 @@ function museumExchange(row){
  return {collection:key,count:n};
 }
 async function syncTasks(token, day, tasks) {
-  const labels = ['Train stacked energy � 400E', 'Refill and train � 150E', 'Train later � 100E'];
+  const labels = ['Train stacked energy · 400E', 'Refill and train · 150E', 'Train later · 100E'];
   if (day !== new Date().toISOString().slice(0, 10)) throw new Error('Day changed. Refresh and retry.');
   const start = Date.parse(day + 'T00:00:00Z') / 1000;
   const end = Math.floor(Date.now() / 1000);
@@ -521,7 +521,7 @@ function applyCash(s,day,result){
   else if(same.length){pending.push(entry);review++}
   else{ledger.push(entry);added++}
  }
- s.cashStatus={day,at:Date.now(),note:[result.note,added+' added',linked+' matched manual',review+' to review'].join(' � ')};
+ s.cashStatus={day,at:Date.now(),note:[result.note,added+' added',linked+' matched manual',review+' to review'].join(' · ')};
  return s.cashStatus.note;
 }
 
@@ -649,14 +649,14 @@ function settingsView(){
  <p>${savedToken()?'Key saved. Leave blank to keep it.':'No key saved. Manual tracking is available.'} Activity logs require full access. For other features use a limited key with the selections below. Stored in Tampermonkey on this profile, outside the export. Requests go only to api.torn.com.</p>
  <form id="preferences"><input aria-label="API key" type="password" name="token" placeholder="${savedToken()?'Replace saved key':'16-character API key'}" autocomplete="off" maxlength="64" style="width:100%">
  ${toggle('auto','Auto-sync every 15 minutes while Torn is visible')}
- ${toggle('inventory','Selected Museum collection � user inventory')}
- ${toggle('stats','Battle stats � user battlestats')}
- ${toggle('training','Activity logs � gym, races, hunts, drugs & Museum')}
- ${toggle('cash','Cash logs � sales, purchases and faction income')}
- <p>Saving with auto-sync on starts a pull. Synced values replace today's stats and selected Museum counts. Manual edits have a 15-minute hold.</p>
+ ${toggle('inventory','Selected Museum collection · user inventory')}
+ ${toggle('stats','Battle stats · user battlestats')}
+ ${toggle('training','Activity logs · gym, races, hunts, drugs & Museum')}
+ ${toggle('cash','Cash logs · sales, purchases and faction income')}
+ <p>Saving with auto-sync on starts a pull. Synced values replace today’s stats and selected Museum counts. Manual edits have a 15-minute hold.</p>
  <div class="line"><button class="primary">Save settings</button>${savedToken()?'<button type="button" id="forget">Forget key</button>':''}</div></form>
  <h3>Data log</h3>
- <div class="line"><button id="pull" class="primary" ${busy||!savedToken()?'disabled':''}>${busy?'Syncing.':'Log data now'}</button><button id="export">Export JSON</button></div>
+ <div class="line"><button id="pull" class="primary" ${busy||!savedToken()?'disabled':''}>${busy?'Syncing…':'Log data now'}</button><button id="export">Export JSON</button></div>
  <p>Save settings first. Export includes your activity and up to 100 sync records. Keep this file private.</p>
  ${(state.syncLog||[]).slice(0,5).map(x=>`<p><b>${esc(new Date(x.at).toLocaleString())}</b><br>${esc(x.summary)}</p>`).join('')}
  <h3>Position</h3><p>Drag the Compass button or the panel header. Each position is saved separately.</p>
@@ -746,7 +746,7 @@ async function syncAll(reason){
    try{results[name]=await fn()}
    catch(err){
     if(err.invalidKey){if(savedToken()===token)GM_setValue(secretKey,'');stop=true;notes.push('Invalid or disabled key removed')}
-    else {notes.push((name==='training'?'Activity logs':name)+' failed � '+err.message);if(err.limit)stop=true}
+    else {notes.push((name==='training'?'Activity logs':name)+' failed · '+err.message);if(err.limit)stop=true}
    }
   }
   try{
@@ -759,7 +759,7 @@ async function syncAll(reason){
    if(results.inventory&&selectedSet(fresh)===selection&&tracker(fresh).updated===stock.updated){
     const target=tracker(fresh);
     target.counts=item.counts=results.inventory;target.updated=start;item.collection=selection;
-    notes.push(collections[selection].label+' � '+setPlan(selection,target.counts,0,0).ready+' ready');
+    notes.push(collections[selection].label+' · '+setPlan(selection,target.counts,0,0).ready+' ready');
    }
    if(results.stats&&JSON.stringify(fresh.stats?.[date])===JSON.stringify(orig.stats?.[date])){
     (fresh.stats??={})[date]=item.stats=results.stats;notes.push('Stats saved');
@@ -769,7 +769,7 @@ async function syncAll(reason){
     item.matched=applied.matched;notes.push(applied.note);
    }
    if(results.cash)notes.push(applyCash(fresh,date,results.cash));
-   item.summary=notes.join(' � ')||'No updates';
+   item.summary=notes.join(' · ')||'No updates';
    fresh.syncLog=[item,...(fresh.syncLog||[])].slice(0,100);
    fresh.rev=crypto.randomUUID();
    if(!dirty&&!editing&&!preview){
@@ -785,8 +785,8 @@ async function syncAll(reason){
 }
 
 const flowers=collections.flowers.items.map(([id,name,place])=>[place,name]);
-const base = ['Check the 24h candy window','Morning candy jump','Train stacked energy � 400E',
- 'Refill and train � 150E','Use natural nerve','Train later � 100E','Check education','Prepare the overnight Xanax stack'];
+const base = ['Check the 24h candy window','Morning candy jump','Train stacked energy · 400E',
+ 'Refill and train · 150E','Use natural nerve','Train later · 100E','Check education','Prepare the overnight Xanax stack'];
 const routines = {Training:base, Cans:['Check booster time before the next jump','Use planned cans',...base.slice(2)],
  War:['Check faction orders','Reserve energy for hits','Check war targets','Log hits and payout','Review cooldowns'],Custom:[]};
 const key='compass.v1';
@@ -840,7 +840,7 @@ footer{max-height:5.5em;overflow:auto}
 </style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.7.1</small><button id="close" aria-label="Close">x</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.7.1</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
@@ -882,10 +882,10 @@ function tripPlan(id,p,points){
  if(!tracker(state).updated&&!preview)return '';
  const ready=BigInt(Math.min(p.remaining,p.ready))*BigInt(points);
  const routes=shoppingList(id,p);
- return `<p>${preview?'Preview � ':''}${ready.toLocaleString('en-US')} base points ready toward this week's remaining goal.</p>
- ${routes.length?`<details><summary>Shopping list � ${routes.length} destinations, farthest first</summary>
+ return `<p>${preview?'Preview · ':''}${ready.toLocaleString('en-US')} base points ready toward this week’s remaining goal.</p>
+ ${routes.length?`<details><summary>Shopping list · ${routes.length} destinations, farthest first</summary>
  <small>Standard / airstrip round trip, one visit each. Check stock and carrying capacity before flying.</small>
- ${routes.map(({place,times,items})=>`<p><strong>${esc(place)}</strong> � ${times.map(n=>Math.floor(2*n/60)+'h '+2*n%60+'m').join(' / ')}<br>${items.map(x=>x.count+' x '+esc(x.name)).join('<br>')}</p>`).join('')}
+ ${routes.map(({place,times,items})=>`<p><strong>${esc(place)}</strong> · ${times.map(n=>Math.floor(2*n/60)+'h '+2*n%60+'m').join(' / ')}<br>${items.map(x=>x.count+' × '+esc(x.name)).join('<br>')}</p>`).join('')}
  </details>`:''}`;
 }
 function route(p){
@@ -894,7 +894,7 @@ function route(p){
  const i=shoppingList(id,p)[0]?.items[0].index??p.next;
  if(i>=0){
   const [,name,place]=items[i];
-  return (place&&place!=='Torn City'?'Fly to '+place+' � ':'')+p.needed[i]+' more '+name+' needed';
+  return (place&&place!=='Torn City'?'Fly to '+place+' · ':'')+p.needed[i]+' more '+name+' needed';
  }
  return p.remaining?'Ready to exchange '+p.remaining+' this week':'Weekly goal met';
 }
@@ -926,7 +926,7 @@ function today(p){
  const {mode,tasks,done}=record;
  return `<div class="line"><select aria-label="Daily routine">${Object.keys(routines).map(m=>`<option ${m===mode?'selected':''}>${m}</option>`).join('')}</select>
  <b>${done.length} / ${tasks.length} tasks</b></div>${meter(done.length,tasks.length)}
- <button class="call" data-tab="Museum"><small>${esc(collections[selectedSet(state)].label)} ?</small>${route(p)}</button>
+ <button class="call" data-tab="Museum"><small>${esc(collections[selectedSet(state)].label)}　↗</small>${route(p)}</button>
  ${editing?`<form id="edit"><p>One task per line. Saves this routine for today and future use.</p><textarea required maxlength="2000" rows="9">${esc(tasks.join('\n'))}</textarea><div class="line"><button class="primary">Save routine</button><button type="button" id="cancel">Cancel</button></div></form>`:
  tasks.map((t,i)=>`<label class="task"><input type="checkbox" data-i="${i}" ${done.includes(t)?'checked':''}><span>${esc(t)}</span></label>`).join('')+
  '<button id="customize">Edit routine</button>'}
@@ -940,10 +940,10 @@ function museum(p){
 
  return `<form id="refresh">
  <label class="line">Collection <select id="collection" aria-label="Museum collection" style="max-width:70%" ${busy?'disabled':''}>${Object.entries(collections).map(([k,c])=>`<option value="${k}" ${k===id?'selected':''}>${esc(c.label)}</option>`).join('')}</select></label>
- ${keyField}<div class="line"><button class="primary" ${busy?'disabled':''}>${busy?'Checking.':'Refresh inventory'}</button><small>${t.updated?'Updated '+new Date(t.updated).toLocaleString():'No counts saved'}</small></div></form>
+ ${keyField}<div class="line"><button class="primary" ${busy?'disabled':''}>${busy?'Checking…':'Refresh inventory'}</button><small>${t.updated?'Updated '+new Date(t.updated).toLocaleString():'No counts saved'}</small></div></form>
  <p role="status">${esc(message||'Torn may cache inventory after a purchase or exchange.')}</p>
  <div class="line"><strong>${n} / ${t.goal} ${items.length===1?'items':'sets'}</strong><small>WEEK OF ${week}</small></div>${meter(n,t.goal)}
- <div class="line stats">${[['Ready',p.ready],['Still to collect',p.missing],['Surplus',p.surplus]].map(([label,v])=>`<div><strong>${t.updated||preview?v:'-'}</strong>${label}</div>`).join('')}</div>
+ <div class="line stats">${[['Ready',p.ready],['Still to collect',p.missing],['Surplus',p.surplus]].map(([label,v])=>`<div><strong>${t.updated||preview?v:'—'}</strong>${label}</div>`).join('')}</div>
  <div class="call"><small>${points} BASE POINTS PER EXCHANGE</small>${route(p)}</div>
  ${tripPlan(id,p,points)}
  <p>${prefs().auto&&prefs().training&&savedToken()?'Recognized exchanges sync automatically every 15 minutes while Torn is visible.':'Enable auto-sync and Activity logs in Settings for automatic exchanges.'} No manual log needed for recognized exchanges.</p>
@@ -955,14 +955,14 @@ function museum(p){
  ${!preview&&t.updated&&p.ready?`<details><summary>Manually log a missing exchange</summary><form id="log"><small>Use k, m, b or t within available stock.</small><div class="line">${num('sets',Math.min(p.ready,p.remaining||1))}<button>Log exchange</button></div><p>Manual fallback only. Use once before syncing any unrecorded exchange. Subtracts the required items from saved counts.</p></form></details>`:''}
  <details ${preview?'open':''}><summary>Preview inventory before applying</summary>
  <p>Optional. Use a key with user inventory access. Uses the saved key if available. Cached counts may lag behind purchases or exchanges.</p>
- <form id="sync" class="line">${savedToken()?'<small>Using saved key</small>':'<input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading.':'Preview'}</button></form></details>
+ <form id="sync" class="line">${savedToken()?'<small>Using saved key</small>':'<input required type="password" autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading…':'Preview'}</button></form></details>
  <form id="stock"><small>Use k, m, b or t. E.g. 1k, 2.5k.</small><div class="flower"><small>ITEM</small><small>${preview?'API':'OWNED'}</small><small>NEED</small></div>
- ${items.map(([,f,place,qty=1],i)=>`<label class="flower"><span>${esc(f)}<small>${esc(place||'')}${qty>1?' x '+qty+' per set':''}</small></span>${num('f'+i,(preview||t.counts)[i])}<b>${p.needed[i]||'�'}</b></label>`).join('')}
+ ${items.map(([,f,place,qty=1],i)=>`<label class="flower"><span>${esc(f)}<small>${esc(place||'')}${qty>1?' × '+qty+' per set':''}</small></span>${num('f'+i,(preview||t.counts)[i])}<b>${p.needed[i]||'✓'}</b></label>`).join('')}
  <div class="line"><button class="primary">${preview?'Apply API counts':'Save counts'}</button>${preview?'<button type="button" id="cancel">Discard</button>':''}</div></form>`;
 }
 function history(){
- return '<h3>Daily checklists</h3>'+Object.entries(state.days).sort().reverse().slice(0,14).map(([d,r])=>`<div class="line"><span>${d} � ${r.mode}</span><b>${r.done.length} / ${r.tasks.length}</b></div>${meter(r.done.length,r.tasks.length)}`).join('')+
- '<h3>'+esc(collections[selectedSet(state)].label)+' � Weekly exchanges</h3>'+Object.entries(tracker(state).weeks).sort().reverse().slice(0,12).map(([w,v])=>`<div class="line"><span>${w}</span><b>${v} sets</b></div>`).join('')+'<p>Only recorded days and weeks appear. Data stays in this userscript on this browser.</p>';
+ return '<h3>Daily checklists</h3>'+Object.entries(state.days).sort().reverse().slice(0,14).map(([d,r])=>`<div class="line"><span>${d} · ${r.mode}</span><b>${r.done.length} / ${r.tasks.length}</b></div>${meter(r.done.length,r.tasks.length)}`).join('')+
+ '<h3>'+esc(collections[selectedSet(state)].label)+' · Weekly exchanges</h3>'+Object.entries(tracker(state).weeks).sort().reverse().slice(0,12).map(([w,v])=>`<div class="line"><span>${w}</span><b>${v} sets</b></div>`).join('')+'<p>Only recorded days and weeks appear. Data stays in this userscript on this browser.</p>';
 }
 function render(){
  dirty=false;
@@ -970,7 +970,7 @@ function render(){
  root.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
  const t=tracker(state),p=setPlan(selectedSet(state),(tab==='Museum'&&preview)||t.counts,t.goal,t.weeks[week]);
  $('main').innerHTML=tab==='Settings'?settingsView():tab==='Today'?syncView(false)+today(p)+linksView():tab==='Museum'?museum(p):tab==='Cash'?financeView(state,day,week):syncView(true)+statsView(state,day,preview)+history();
- $('footer').textContent=message&&tab!=='Museum'?message:day+' TCT � Resets 00:00 UTC � Week starts Monday';
+ $('footer').textContent=message&&tab!=='Museum'?message:day+' TCT · Resets 00:00 UTC · Week starts Monday';
 }
 function show(open){
  $('section').hidden=!open;$('#launch').hidden=open;
