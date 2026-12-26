@@ -1,6 +1,6 @@
 # Torn Compass
 
-[Install v0.8.0 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
+[Install v0.9.0 with Tampermonkey](https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js) · [Review the script](./Torn-Compass.user.js)
 
 Track a daily routine, plan Museum collections, and compare training costs with actual income. Compass only reads data and records your choices. All game actions stay manual.
 
@@ -63,6 +63,14 @@ Enable user inventory, user battlestats, user log, torn logtypes and torn items 
 Museum groups outstanding purchases by destination, longest flights first. Standard and private airstrip times cover one round trip each, excluding shopping time, boosts, stock delays and extra trips for capacity. Domestic items remain in the inventory table. The points estimate counts only complete exchanges still needed for your weekly goal, before bonuses.
 
 The offline travel table uses [Torn Wiki travel facts](https://wiki.torn.com/wiki/Travel) from the [December 16, 2026 snapshot](https://github.com/Verified-Madgod/torn-wiki) via torn-knowledge. Run `node build.cjs ../torn-knowledge/data/travel.json` to refresh the local copy and rebuild. Review changes and rerun tests before releasing.
+
+## Local planning tools
+
+- **Cash** shows recorded net cash over the last seven TCT days including today. The independent forecast takes your daily salary, weekly income from other sources, non-can costs and savings target. It caps affordable whole cans at the slots you enter. Include all expected recurring items yourself, even those imported to the ledger. Monthly projections use 365/12 days.
+- **Museum** compares outstanding foreign purchases once counts are saved. Supply current positive resale margins after fees and costs. Leave zero for unknown margins. The calculator groups items by destination, rounds up trips to cover the deficit and ranks by adjusted dollars per minute. It assumes no extra purchases. It does not estimate the value of exchanging a set. Lost [natural energy](https://wiki.torn.com/wiki/Energy) uses complete ticks from the same starting energy per trip. Set the effective can yield after perks to value losses proportionally.
+- **Today** estimates [Halloween](https://wiki.torn.com/wiki/Halloween) attacks, new treats and a single Dark Power exchange. Use your own basket chance, expected multiplier and attack success rate.
+
+Scenarios are stored locally and never post transactions, record attacks or alter inventory. Prices, event assumptions and cooldown slots are manual. Cash inputs support k/m/b/t up to 1t. No extra API access is needed.
 
 ## Development
 

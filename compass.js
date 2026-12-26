@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn Compass
 // @namespace    sLurpiixD/TornCompass
-// @version      0.8.0
+// @version      0.9.0
 // @downloadURL     https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @updateURL       https://raw.githubusercontent.com/sLurpiixD/torn-compass/main/Torn-Compass.user.js
 // @homepageURL     https://github.com/sLurpiixD/torn-compass
@@ -35,9 +35,10 @@ const mark='<svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><
 root.innerHTML=`<style>/* CSS */</style>
 <button id="launch" title="Drag to move" aria-label="Open Torn Compass">${mark} Compass</button>
 <section hidden aria-label="Torn Compass">
-<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.8.0</small><button id="close" aria-label="Close">×</button></header>
+<header title="Drag to move">${mark}<strong>Torn Compass</strong><small>v0.9.0</small><button id="close" aria-label="Close">×</button></header>
 <nav>${['Today','Museum','Progress','Cash','Settings'].map(t=>`<button data-tab="${t}">${t}</button>`).join('')}</nav>
 <main></main><footer></footer></section>`;
+let openedPlan='';
 let tab='Today',state,day,week,record,editing=false,preview=null,busy=false,message='';
 const load=()=>GM_getValue(key,{goal:21,counts:Array(11).fill(0),days:{},weeks:{},templates:routines});
 function read(){
@@ -140,6 +141,7 @@ function museum(p){
  <div class="line stats">${[['Ready',p.ready],['Still to collect',p.missing],['Surplus',p.surplus]].map(([label,v])=>`<div><strong>${t.updated||preview?v:'—'}</strong>${label}</div>`).join('')}</div>
  <div class="call"><small>${points} BASE POINTS PER EXCHANGE</small>${route(p)}</div>
  ${tripPlan(id,p,points)}
+ ${travelPlan(id,p)}
  <p>${prefs().auto&&prefs().training&&savedToken()?'Recognized exchanges sync automatically every 15 minutes while Torn is visible.':'Enable auto-sync and Activity logs in Settings for automatic exchanges.'} No manual log needed for recognized exchanges.</p>
  ${t.museumLog?.week===week?`<p>Last exchange check: ${esc(new Date(t.museumLog.at).toLocaleString())}<br>${t.museumLog.events.length} recognized ${id==='flowers'?'flower':esc(label)} exchange events this week.</p>`:''}
  <form id="pullTasks" class="line">${savedToken()?'<small>Using saved key</small>':'<input type="password" required autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading...':'Sync exchange logs'}</button></form>
@@ -163,7 +165,7 @@ function render(){
  read();
  root.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
  const t=tracker(state),p=setPlan(selectedSet(state),(tab==='Museum'&&preview)||t.counts,t.goal,t.weeks[week]);
- $('main').innerHTML=tab==='Settings'?settingsView():tab==='Today'?syncView(false)+today(p)+linksView():tab==='Museum'?museum(p):tab==='Cash'?financeView(state,day,week):syncView(true)+statsView(state,day,preview)+history();
+ $('main').innerHTML=tab==='Settings'?settingsView():tab==='Today'?syncView(false)+today(p)+halloweenPlan()+linksView():tab==='Museum'?museum(p):tab==='Cash'?financeView(state,day,week):syncView(true)+statsView(state,day,preview)+history();
  $('footer').textContent=message&&tab!=='Museum'?message:day+' TCT · Resets 00:00 UTC · Week starts Monday';
 }
 function show(open){
@@ -240,6 +242,7 @@ root.addEventListener('submit',async e=>{
  const selection=selectedSet(state),t=tracker(state),items=collections[selection].items;
  // Validate every field before changing any saved data.
  const safe=Number.MAX_SAFE_INTEGER;
+ const fields=Object.hasOwn(scenarios,f.id)?scenarioFields(f.id,selection):null;
  const limits={
   cash:[['amount',1,safe]],
   stats:[0,1,2,3].map(i=>['s'+i,0,safe]),
@@ -247,13 +250,19 @@ root.addEventListener('submit',async e=>{
   log:[['sets',1,Math.min(safe-t.weeks[week],setPlan(selection,t.counts,t.goal,t.weeks[week]).ready)]],
   stock:items.map((_,i)=>['f'+i,0,safe])
  };
- for(const [name,min,max] of limits[f.id]||[]){
+ for(const [name,min,max] of fields?.map(([key,,,min=0,max=1e12])=>[key,min,max])||limits[f.id]||[]){
   const input=f.elements.namedItem(name),value=parseMilestone(input.value,min,max);
   if(value===null){
    $('footer').textContent='Enter a whole amount from '+min+' to '+max.toLocaleString('en-US')+'. Try 1k or 1.5m within range.';
    input.focus?.();return;
   }
   parsed.set(name,value);
+ }
+ if(fields){
+  const plans=state.scenarios??={};
+  plans[f.id]={...plans[f.id],...Object.fromEntries(parsed)};
+  openedPlan=f.id;
+  save('Scenario saved. No transactions added.');return;
  }
  switch(f.id){
  case 'split':{

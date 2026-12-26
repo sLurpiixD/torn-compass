@@ -20,6 +20,7 @@ function financeView(state,day,week){
  <div class="line">Training costs <b>${money(training)}</b></div>
  <div class="line">Other costs <b>${money(expenses-training)}</b></div>
  <div class="line">Faction balance credits (separate) <b>${money(credits)}</b></div></div>
+ ${budgetPlan()}
  <p>${settings.auto&&settings.cash&&savedToken()?'Auto-sync on (every 15 min while Torn is visible).':'Enable Cash logs and auto-sync in Settings.'}</p>
  ${status?`<p>Last cash sync: ${esc(new Date(status.at).toLocaleString())}<br>${esc(status.note)}</p>`:''}
  <form id="pullCash" class="line">${savedToken()?'<small>Using saved key</small>':'<input type="password" required autocomplete="off" placeholder="Torn API key" aria-label="Torn API key">'}<button ${busy?'disabled':''}>${busy?'Reading...':'Sync cash now'}</button></form>
