@@ -153,6 +153,25 @@ const submit=(id,values={})=>events.submit({preventDefault(){},target:{id,elemen
  await submit('stock',{f0:'1k',f1:'5k',f2:'5K'});
  await submit('log',{sets:'1.1k'});assert.deepEqual(saved.trackers.senet.counts,[1000,5000,5000]);
  await submit('log',{sets:'1k'});assert.deepEqual(saved.trackers.senet.counts,[0,0,0]);
+ click('','Today');
+ await submit('halloween',{pool:1000,attack:25,success:100,chance:80,avg:150,held:10,spent:8,dark:1});
+ assert.match(html(),/48.0 expected new treats/);assert.match(html(),/250E from Dark Power/);
+ click('','Cash');
+ const beforeBudget=saved.ledger.length;
+ const budget={pay:'4m',extra:'10m',bills:'20m',reserve:'10m',price:'1.5m',energy:30,slots:8};
+ await submit('budget',budget);
+ assert.match(html(),/5 cans · 150E/);assert.match(html(),/Weekly net <b>\$10,500,000/);
+ assert.equal(saved.ledger.length,beforeBudget);
+ await submit('budget',{...budget,energy:0});assert.equal(saved.scenarios.budget.energy,30);
+ click('','Museum');choose('flowers');await submit('goal',{goal:30,total:0});
+ const stock=Object.fromEntries(Array.from({length:11},(_,i)=>['f'+i,i===2?0:30]));
+ await submit('stock',stock);
+ const travel={capacity:28,airstrip:1,donator:1,startE:0,delay:0,fare:0,can:'240k',yieldE:8};
+ for(const key of [385,282,276,277,267,271,272,264,263,617,260])travel['margin'+key]=key===276?'50k':0;
+ await submit('travel',travel);
+ assert.match(html(),/2 trips · 640 min · 20E lost/);assert.match(html(),/\$900,000 adjusted/);
+ await submit('travel',{...travel,donator:0,margin276:0});
+ assert.match(html(),/10E lost/);assert.match(html(),/Check margins/);
  console.log('Panel, dragging, key removal, manual and scheduled sync passed');
 })();
 
